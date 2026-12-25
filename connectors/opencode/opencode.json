@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "local": {
+      "name": "Local",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:9932/v1" },
+      "models": {}
+    }
+  }
+}
