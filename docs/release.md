@@ -8,7 +8,7 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File New-PortableRelease.ps1
 ```
 
-Скрипт создаёт `release/LocalAI-Launcher.zip` и sidecar `release/LocalAI-Launcher.zip.sha256` по явному manifest файлов. В архив не попадают `.git`, локальный `data/`, GGUF, движки, тесты и локальные артефакты. Для другого пути передай `-OutputPath`; существующий файл скрипт не перезаписывает.
+Скрипт создаёт `release/LocalAI-Launcher.zip` и sidecar `release/LocalAI-Launcher.zip.sha256` по явному manifest файлов. После распаковки `start.cmd`, `app/`, `connectors/` и `models/` находятся сразу в выбранной папке: дополнительной папки-обёртки нет. README и `docs/` в portable-архив не входят. Также исключены `.git`, локальный `data/`, GGUF, движки, тесты и локальные артефакты. Для другого пути передай `-OutputPath`; существующий файл скрипт не перезаписывает.
 
 ## Проверки
 

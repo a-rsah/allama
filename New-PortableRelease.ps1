@@ -8,7 +8,6 @@ $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $ReleaseFiles = @(
     'start.cmd',
-    'README.md',
     'app/Start-LocalAI.ps1',
     'app/settings.json',
     'app/actions/Add-Model.ps1',
@@ -20,9 +19,6 @@ $ReleaseFiles = @(
     'connectors/opencode/Install-OpenCode.ps1',
     'connectors/opencode/Sync-OpenCodeContext.ps1',
     'connectors/opencode/opencode.json',
-    'docs/usage.md',
-    'docs/architecture.md',
-    'docs/models.md',
     'models/registry.json'
 )
 
@@ -38,7 +34,7 @@ $checksumPath = "$OutputPath.sha256"
 if ((Test-Path -LiteralPath $OutputPath) -or (Test-Path -LiteralPath $checksumPath)) { throw "Release archive or checksum already exists; choose a new output path: $OutputPath" }
 
 $stageRoot = Join-Path ([IO.Path]::GetTempPath()) ("local-ai-release-stage-" + [guid]::NewGuid().ToString('N'))
-$portableRoot = Join-Path $stageRoot 'Local AI Launcher'
+$portableRoot = Join-Path $stageRoot 'payload'
 $stagedArchive = Join-Path $stageRoot 'LocalAI-Launcher.zip'
 New-Item -ItemType Directory -Path $portableRoot -Force | Out-Null
 try {
@@ -49,7 +45,8 @@ try {
         New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
         Copy-Item -LiteralPath $sourcePath -Destination $destinationPath
     }
-    Compress-Archive -Path $portableRoot -DestinationPath $stagedArchive -CompressionLevel Optimal
+    # Archive the payload contents so start.cmd and app/ appear at the ZIP root.
+    Compress-Archive -Path (Join-Path $portableRoot '*') -DestinationPath $stagedArchive -CompressionLevel Optimal
     if (Test-Path -LiteralPath $OutputPath) { throw "Release archive appeared during packaging; choose another output path: $OutputPath" }
     Move-Item -LiteralPath $stagedArchive -Destination $OutputPath
     $archiveHash = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()

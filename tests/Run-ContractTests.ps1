@@ -43,12 +43,14 @@ try {
     Assert-True ($checksumLine.StartsWith($releaseHash)) 'Portable package has a matching SHA-256 sidecar'
     $archive = [IO.Compression.ZipFile]::OpenRead($releaseZip)
     try { $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) } finally { $archive.Dispose() }
-    Assert-True ([bool]($entries -contains 'Local AI Launcher/start.cmd')) 'Portable package retains the application root and launcher'
-    Assert-True ([bool]($entries -contains 'Local AI Launcher/app/lib/LocalAI.State.psm1')) 'Portable package includes state logic'
+    Assert-True ([bool]($entries -contains 'start.cmd')) 'Portable package places the launcher at the archive root'
+    Assert-True ([bool]($entries -contains 'app/lib/LocalAI.State.psm1')) 'Portable package places state logic under the app directory'
+    Assert-True (-not (@($entries | Where-Object { $_ -match '(^|/)(README\.md|docs)(/|$)' }).Count -gt 0)) 'Portable package excludes README and docs'
+    Assert-True (-not (@($entries | Where-Object { $_ -notmatch '^(start\.cmd|app/|connectors/|models/)' }).Count -gt 0)) 'Portable package has no extra enclosing directory'
     Assert-True (-not (@($entries | Where-Object { $_ -match '(^|/)(data|engines|tests|\.git)(/|$)|\.gguf($|\.)' }).Count -gt 0)) 'Portable package excludes local state, engines, tests, and GGUF files'
     $portableExtraction = Join-Path $testRoot 'Extracted portable app with spaces'
     [IO.Compression.ZipFile]::ExtractToDirectory($releaseZip,$portableExtraction)
-    $ProjectRoot = Join-Path $portableExtraction 'Local AI Launcher'
+    $ProjectRoot = $portableExtraction
     Import-Module (Join-Path $ProjectRoot 'app\lib\LocalAI.State.psm1') -Force
     $startCmd = Get-Content -LiteralPath (Join-Path $ProjectRoot 'start.cmd') -Raw
     Assert-True ($startCmd.Contains('"%~dp0app\Start-LocalAI.ps1"')) 'Portable launcher resolves its entrypoint relative to its own directory'
