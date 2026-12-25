@@ -1,0 +1,7 @@
+{
+  "id": "opencode",
+  "displayName": "OpenCode",
+  "defaultEnabled": true,
+  "syncScript": "sync-opencode.ps1",
+  "contextScript": "sync-opencode-context.ps1"
+}

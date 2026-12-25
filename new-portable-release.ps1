@@ -8,18 +8,22 @@ $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $ReleaseFiles = @(
     'start.cmd',
-    'app/Start-LocalAI.ps1',
-    'app/settings.json',
-    'app/actions/Add-Model.ps1',
-    'app/actions/Install-Engines.ps1',
-    'app/actions/Remove-Model.ps1',
-    'app/actions/Start-Model.ps1',
-    'app/actions/Update-Model.ps1',
-    'app/lib/LocalAI.State.psm1',
-    'connectors/opencode/Install-OpenCode.ps1',
-    'connectors/opencode/Sync-OpenCodeContext.ps1',
-    'connectors/opencode/opencode.json',
-    'models/registry.json'
+    'app/start-local-ai.ps1',
+    'app/actions/register-model.ps1',
+    'app/actions/remove-model.ps1',
+    'app/actions/start-model.ps1',
+    'app/actions/update-model.ps1',
+    'app/actions/refresh-engine-catalog.ps1',
+    'app/actions/add-engine-build.ps1',
+    'app/actions/update-engine-build.ps1',
+    'app/actions/select-engine-build.ps1',
+    'app/actions/sync-connectors.ps1',
+    'app/lib/local-ai-state.psm1',
+    'app/lib/local-ai-engine-catalog.psm1',
+    'connectors/opencode/connector.json',
+    'connectors/opencode/sync-opencode.ps1',
+    'connectors/opencode/sync-opencode-context.ps1',
+    'connectors/opencode/opencode.json'
 )
 
 foreach ($relativePath in $ReleaseFiles) {

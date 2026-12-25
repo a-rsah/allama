@@ -1,0 +1,84 @@
+﻿param(
+    [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+    [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json')
+)
+
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
+$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
+$Registry = Read-LocalAIRegistry -Paths $Paths
+$Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+$ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
+$PreviousManagedIds = @($ConnectorState.managedModelIds | ForEach-Object { [string]$_ })
+$CurrentModels = @($Registry.models | Sort-Object displayName)
+$providerId = 'localai'
+
+function Set-ObjectProperty {
+    param($Object,[string]$Name,$Value)
+    if ($Object.PSObject.Properties[$Name]) { $Object.$Name = $Value }
+    else { Add-Member -InputObject $Object -MemberType NoteProperty -Name $Name -Value $Value }
+}
+
+function New-OpenCodeModel {
+    param($Model)
+    $inputTypes = @($Model.modalities | ForEach-Object { [string]$_ })
+    if ($inputTypes.Count -eq 0) { $inputTypes = @('text') }
+    return [pscustomobject]@{
+        modelID = [string]$Model.apiAlias
+        name = [string]$Model.displayName
+        settings = [pscustomobject]@{ baseURL = "http://127.0.0.1:$([int]$Model.port)/v1" }
+        limit = [pscustomobject]@{ context = 4096; output = [int]$Model.outputLimit }
+        capabilities = [pscustomobject]@{ tools = $true; input = $inputTypes; output = @('text') }
+    }
+}
+
+$configExisted = Test-Path -LiteralPath $ConfigPath -PathType Leaf
+if ($configExisted) { $Config = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop }
+else { $Config = [pscustomobject]@{} }
+if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
+if (-not $Config.providers) { Set-ObjectProperty -Object $Config -Name 'providers' -Value ([pscustomobject]@{}) }
+$providerProperty = $Config.providers.PSObject.Properties[$providerId]
+if (-not $providerProperty) {
+    $provider = [pscustomobject]@{
+        name = 'Local AI'
+        package = $Template.providers.local.package
+        settings = [pscustomobject]@{ baseURL = 'http://127.0.0.1:9932/v1' }
+        models = [pscustomobject]@{}
+    }
+    Set-ObjectProperty -Object $Config.providers -Name $providerId -Value $provider
+} else {
+    $provider = $providerProperty.Value
+    if (-not $provider.models) { Set-ObjectProperty -Object $provider -Name 'models' -Value ([pscustomobject]@{}) }
+}
+
+foreach ($modelId in $PreviousManagedIds) {
+    if ($provider.models.PSObject.Properties[$modelId]) { $provider.models.PSObject.Properties.Remove($modelId) }
+}
+foreach ($model in $CurrentModels) {
+    if ($provider.models.PSObject.Properties[[string]$model.id]) { throw "OpenCode model ID collision for '$($model.id)'; no user entry was changed." }
+    Set-ObjectProperty -Object $provider.models -Name ([string]$model.id) -Value (New-OpenCodeModel -Model $model)
+}
+
+$candidateJson = ConvertTo-Json -InputObject $Config -Depth 100
+$null = $candidateJson | ConvertFrom-Json -ErrorAction Stop
+$changed = $true
+if ($configExisted) {
+    $previousJson = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop | ConvertTo-Json -Depth 100
+    $changed = $previousJson -cne $candidateJson
+}
+if ($changed) {
+    $configDirectory = Split-Path -Parent $ConfigPath
+    New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
+    if ($configExisted) {
+        $backupDirectory = Join-Path $Paths.Backups 'opencode'
+        New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
+        $backupName = "opencode.json.backup.$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').$PID.$([guid]::NewGuid().ToString('N'))"
+        $backupPath = Join-Path $backupDirectory $backupName
+        Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
+        Write-Host "Резервная копия OpenCode: $backupPath" -ForegroundColor DarkGray
+    }
+    Write-LocalAIJsonAtomic -Path $ConfigPath -Value $Config
+}
+$ConnectorState.managedModelIds = @($CurrentModels | ForEach-Object { [string]$_.id })
+Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-Host "OpenCode обновлён: $($CurrentModels.Count) моделей, конфиг $ConfigPath"

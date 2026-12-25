@@ -1,35 +1,36 @@
 ﻿param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-    [string]$OpenCodeConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json'),
     [string]$DisplayName,
     [Nullable[int]]$OutputLimit,
-    [string]$Reasoning
+    [string]$Reasoning,
+    [string]$PrimaryPath
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'app\lib\LocalAI.State.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
 $Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
 $Registry = Read-LocalAIRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
-if (-not $Model) { throw "Model '$ModelId' was not found in the local registry." }
+if (-not $Model) { throw "Модель $ModelId не зарегистрирована." }
 
 if ($PSBoundParameters.ContainsKey('DisplayName')) {
-    if ([string]::IsNullOrWhiteSpace($DisplayName)) { throw 'Model display name cannot be empty.' }
+    if ([string]::IsNullOrWhiteSpace($DisplayName)) { throw 'Имя модели не может быть пустым.' }
     $Model.displayName = $DisplayName.Trim()
 }
 if ($PSBoundParameters.ContainsKey('OutputLimit')) {
-    if ($OutputLimit -lt 1 -or $OutputLimit -gt 2147483647) { throw 'Output limit must be a positive 32-bit integer.' }
+    if ($OutputLimit -lt 1 -or $OutputLimit -gt 2147483647) { throw 'Лимит вывода должен быть положительным целым числом.' }
     $Model.outputLimit = [int]$OutputLimit
 }
 if ($PSBoundParameters.ContainsKey('Reasoning')) {
-    if ($Reasoning -notmatch '^(?i:auto|on|off)$') { throw "Invalid reasoning mode: $Reasoning" }
+    if ($Reasoning -notmatch '^(?i:auto|on|off)$') { throw 'Допустимы режимы reasoning: auto, on, off.' }
     $Model.reasoning = $Reasoning.ToLowerInvariant()
 }
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
-try {
-    & (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'connectors\opencode\Install-OpenCode.ps1') -ProjectRoot $ProjectRoot -ConfigPath $OpenCodeConfigPath
-} catch {
-    throw "Model '$ModelId' was saved locally, but OpenCode sync failed. Retry the connector update. $($_.Exception.Message)"
+if ($PSBoundParameters.ContainsKey('PrimaryPath')) {
+    $sourceFiles = @(Get-GGUFSegmentSet -SourcePath $PrimaryPath | Sort-Object Name)
+    $Model.primaryPath = [IO.Path]::GetFullPath($sourceFiles[0].FullName)
+    $Model.files = @($sourceFiles | ForEach-Object { [IO.Path]::GetFullPath($_.FullName) })
 }
-Write-Host "Профиль модели обновлён: $($Model.displayName)"
+Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+& (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
+Write-Host "Профиль обновлён: $($Model.displayName)" -ForegroundColor Green
