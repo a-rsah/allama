@@ -4,15 +4,20 @@
 )
 
 $ErrorActionPreference = 'Stop'
-$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$RegistryPath = Join-Path $ProjectRoot 'models\registry.json'
-$Registry = Get-Content -LiteralPath $RegistryPath -Raw | ConvertFrom-Json
+$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Import-Module (Join-Path $ProjectRoot 'app\lib\LocalAI.State.psm1') -Force
+$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
+$Registry = Read-LocalAIRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
 if (-not $Model) {
-    throw "Model ID '$ModelId' was not found in models\registry.json."
+    throw "Model ID '$ModelId' was not found in the local model registry."
 }
 
-$ModelPath = Join-Path (Join-Path $ProjectRoot 'models') $Model.file
+$ModelsRoot = [IO.Path]::GetFullPath((Join-Path $ProjectRoot 'models'))
+if ([IO.Path]::GetFileName([string]$Model.file) -cne [string]$Model.file) {
+    throw "Model registry file must be a file name inside models/: $($Model.file)"
+}
+$ModelPath = Join-Path $ModelsRoot $Model.file
 if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) {
     throw "GGUF file was not found: $ModelPath"
 }
@@ -23,12 +28,8 @@ try {
     $VideoAdapters = @()
 }
 
-$SettingsPath = Join-Path $ProjectRoot 'app\settings.json'
-$EnginePreference = 'Auto'
-if (Test-Path -LiteralPath $SettingsPath) {
-    $EngineSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json
-    if ($EngineSettings.enginePreference -in @('Auto', 'CUDA', 'Vulkan')) { $EnginePreference = $EngineSettings.enginePreference }
-}
+$EngineSettings = Read-LocalAISettings -Paths $Paths
+$EnginePreference = $EngineSettings.enginePreference
 
 if ($EnginePreference -eq 'CUDA') {
     $Backend = 'CUDA'
@@ -130,7 +131,7 @@ try {
     Write-Host "llama.cpp fitted context: $ActualContext tokens"
     $ContextSync = Join-Path $ProjectRoot 'connectors\opencode\Sync-OpenCodeContext.ps1'
     if (Test-Path -LiteralPath $ContextSync -PathType Leaf) {
-        & $ContextSync -ApiAlias $Model.apiAlias -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit, $ActualContext))
+        & $ContextSync -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit, $ActualContext))
     }
 
     $ServerProcess.WaitForExit()

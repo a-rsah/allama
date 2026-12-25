@@ -1,97 +1,91 @@
 ﻿param(
-    [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json')
+    [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json'),
+    [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 
 $ErrorActionPreference = 'Stop'
-$templatePath = Join-Path $PSScriptRoot 'opencode.json'
-function Write-Utf8NoBom {
-    param([string]$Path, [string]$Content)
-    [IO.File]::WriteAllText($Path, $Content, [Text.UTF8Encoding]::new($false))
-}
-if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) {
-    throw "Config template not found: $templatePath"
-}
-
-$template = Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json
+Import-Module (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'app\lib\LocalAI.State.psm1') -Force
+$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
+$Registry = Read-LocalAIRegistry -Paths $Paths
+$Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+$State = Get-Content -LiteralPath $Paths.OpenCodeState -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+$PreviousManagedIds = @($State.managedModelIds | ForEach-Object { [string]$_ })
+$CurrentModels = @($Registry.models | Sort-Object displayName)
+$ManagedIds = @($PreviousManagedIds + @($CurrentModels | ForEach-Object { [string]$_.id }) | Select-Object -Unique)
 
 function Set-ObjectProperty {
     param($Object, [string]$Name, $Value)
-
-    if ($Object.PSObject.Properties[$Name]) {
-        $Object.$Name = $Value
-    } else {
-        Add-Member -InputObject $Object -MemberType NoteProperty -Name $Name -Value $Value
-    }
+    if ($Object.PSObject.Properties[$Name]) { $Object.$Name = $Value }
+    else { Add-Member -InputObject $Object -MemberType NoteProperty -Name $Name -Value $Value }
 }
 
-function Merge-ObjectProperties {
-    param($Target, $Source)
-
-    foreach ($property in $Source.PSObject.Properties) {
-        Set-ObjectProperty -Object $Target -Name $property.Name -Value $property.Value
+function New-ModelConfig {
+    param($Model)
+    $inputTypes = @($Model.modalities | ForEach-Object { [string]$_ })
+    if ($inputTypes.Count -eq 0) { $inputTypes = @('text') }
+    return [pscustomobject]@{
+        modelID = [string]$Model.apiAlias
+        name = [string]$Model.displayName
+        settings = [pscustomobject]@{ baseURL = "http://127.0.0.1:$([int]$Model.port)/v1" }
+        limit = [pscustomobject]@{ context = 4096; output = [int]$Model.outputLimit }
+        capabilities = [pscustomobject]@{ tools = $true; input = $inputTypes; output = @('text') }
     }
-}
-
-$configDirectory = Split-Path -Parent $ConfigPath
-if (-not (Test-Path -LiteralPath $configDirectory -PathType Container)) {
-    New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
 }
 
 if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
-    $config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
-
-    if (-not $config.providers) {
-        Set-ObjectProperty -Object $config -Name 'providers' -Value ([pscustomobject]@{})
-    }
-
-    foreach ($providerProperty in $template.providers.PSObject.Properties) {
-        $providerId = $providerProperty.Name
-        $templateProvider = $providerProperty.Value
-        $providerPropertyInConfig = $config.providers.PSObject.Properties[$providerId]
-
-        if (-not $providerPropertyInConfig) {
-            Set-ObjectProperty -Object $config.providers -Name $providerId -Value $templateProvider
-            continue
-        }
-
-        $provider = $providerPropertyInConfig.Value
-        foreach ($providerField in $templateProvider.PSObject.Properties) {
-            if ($providerField.Name -eq 'models') {
-                if (-not $provider.models) {
-                    Set-ObjectProperty -Object $provider -Name 'models' -Value ([pscustomobject]@{})
-                }
-                Merge-ObjectProperties -Target $provider.models -Source $providerField.Value
-            } elseif ($providerField.Name -eq 'settings') {
-                if (-not $provider.settings) {
-                    Set-ObjectProperty -Object $provider -Name 'settings' -Value ([pscustomobject]@{})
-                }
-                Merge-ObjectProperties -Target $provider.settings -Source $providerField.Value
-            } else {
-                Set-ObjectProperty -Object $provider -Name $providerField.Name -Value $providerField.Value
-            }
-        }
-    }
-
-    if (-not $config.model -and $template.model) {
-        Set-ObjectProperty -Object $config -Name 'model' -Value $template.model
-    }
-    if (-not $config.'$schema' -and $template.'$schema') {
-        Set-ObjectProperty -Object $config -Name '$schema' -Value $template.'$schema'
-    }
-
-    $configText = ConvertTo-Json -InputObject $config -Depth 100
+    $Config = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
 } else {
-    $configText = ConvertTo-Json -InputObject $template -Depth 100
+    $Config = [pscustomobject]@{}
+}
+if (-not $Config.providers) { Set-ObjectProperty -Object $Config -Name 'providers' -Value ([pscustomobject]@{}) }
+$providerProperty = $Config.providers.PSObject.Properties['local']
+if (-not $providerProperty) {
+    $Provider = $Template.providers.local
+    Set-ObjectProperty -Object $Provider -Name 'models' -Value ([pscustomobject]@{})
+    Set-ObjectProperty -Object $Config.providers -Name 'local' -Value $Provider
+} else {
+    $Provider = $providerProperty.Value
+    if (-not $Provider.settings) { Set-ObjectProperty -Object $Provider -Name 'settings' -Value ([pscustomobject]@{}) }
+    if (-not $Provider.models) { Set-ObjectProperty -Object $Provider -Name 'models' -Value ([pscustomobject]@{}) }
+    if (-not $Provider.name) { Set-ObjectProperty -Object $Provider -Name 'name' -Value $Template.providers.local.name }
+    if (-not $Provider.package) { Set-ObjectProperty -Object $Provider -Name 'package' -Value $Template.providers.local.package }
+    if (-not $Provider.settings.baseURL) { Set-ObjectProperty -Object $Provider.settings -Name 'baseURL' -Value $Template.providers.local.settings.baseURL }
 }
 
-# Parse the merged result before writing it, then preserve the previous file.
-$null = $configText | ConvertFrom-Json
+foreach ($modelId in $ManagedIds) {
+    if ($Provider.models.PSObject.Properties[$modelId]) {
+        $Provider.models.PSObject.Properties.Remove($modelId)
+    }
+}
+foreach ($Model in $CurrentModels) {
+    Set-ObjectProperty -Object $Provider.models -Name ([string]$Model.id) -Value (New-ModelConfig -Model $Model)
+}
+
+$currentIds = @($CurrentModels | ForEach-Object { [string]$_.id })
+$defaultModel = [string]$Config.model
+$wasManagedDefault = $false
+foreach ($modelId in $PreviousManagedIds) {
+    if ($defaultModel -ceq "local/$modelId") { $wasManagedDefault = $true; break }
+}
+if ($wasManagedDefault -and $defaultModel -notin @($currentIds | ForEach-Object { "local/$_" })) {
+    if ($currentIds.Count -gt 0) { Set-ObjectProperty -Object $Config -Name 'model' -Value "local/$($currentIds[0])" }
+    else { $Config.PSObject.Properties.Remove('model') }
+} elseif (-not $Config.model -and $currentIds.Count -gt 0) {
+    Set-ObjectProperty -Object $Config -Name 'model' -Value "local/$($currentIds[0])"
+}
+if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
+
+$ConfigDirectory = Split-Path -Parent $ConfigPath
+if ($ConfigDirectory -and -not (Test-Path -LiteralPath $ConfigDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $ConfigDirectory -Force | Out-Null
+}
+$ConfigJson = ConvertTo-Json -InputObject $Config -Depth 100
+$null = $ConfigJson | ConvertFrom-Json -ErrorAction Stop
 if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
-    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $backupPath = "$ConfigPath.backup.$timestamp"
-    Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
-    Write-Host "Резервная копия: $backupPath"
+    $BackupPath = "$ConfigPath.backup.$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').$PID.$([guid]::NewGuid().ToString('N'))"
+    Copy-Item -LiteralPath $ConfigPath -Destination $BackupPath
+    Write-Host "Резервная копия: $BackupPath"
 }
-
-Write-Utf8NoBom -Path $ConfigPath -Content $configText
-Write-Host "Конфигурация OpenCode обновлена: $ConfigPath"
+Write-LocalAIJsonAtomic -Path $ConfigPath -Value $Config
+Write-LocalAIJsonAtomic -Path $Paths.OpenCodeState -Value ([pscustomobject]@{ schemaVersion = 1; managedModelIds = $currentIds })
+Write-Host "OpenCode синхронизирован: $($currentIds.Count) моделей, конфиг $ConfigPath"
