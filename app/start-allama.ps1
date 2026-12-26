@@ -164,13 +164,13 @@ function Show-InstalledEngineManager {
         $updateChoice = [string]$nextChoice
         Write-UiMenuItem $updateChoice $UiContract.actions.updateInstalledEngines
         $nextChoice++
+        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
         $selectChoice = $null
-        if ($installed.Count -gt 1) {
+        if ($installed.Count -gt 1 -or -not $selectedBuild) {
             $selectChoice = [string]$nextChoice
             Write-UiMenuItem $selectChoice $UiContract.actions.selectActiveEngine
             $nextChoice++
         }
-        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
         $deviceChoice = $null
         if ($selectedBuild) {
             $deviceChoice = [string]$nextChoice
@@ -359,11 +359,19 @@ function Show-IntegrationManager {
         } else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
         Write-Host ''
         Write-UiMenuItem '1' $UiContract.actions.syncOpenCode
+        Write-UiMenuItem '2' $UiContract.actions.repairOpenCodeProvider
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
+            '2' {
+                Write-Host '  Будет заменён только provider local; его текущие модели и настройки сохранятся в резервной копии.' -ForegroundColor Yellow
+                $confirmation = Read-UiChoice 'Введи RESET для продолжения (Enter — отмена)'
+                if ($confirmation -ceq 'RESET') {
+                    & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot -RepairOpenCodeProvider
+                } else { Write-Host '  Восстановление отменено.' -ForegroundColor Gray }
+            }
             '0' { return }
             default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }
@@ -512,12 +520,12 @@ function Update-ModelServerSettings {
 while ($true) {
     Show-Overview
     Write-UiSection $UiContract.homeSections.models
-    Write-UiMenuItem '1' $UiContract.actions.addModel 'зарегистрировать файл модели'
-    Write-UiMenuItem '2' $UiContract.actions.startModel 'поднять локальный API-сервер'
+    Write-UiMenuItem '1' $UiContract.actions.addModel
+    Write-UiMenuItem '2' $UiContract.actions.startModel
     Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
     Write-UiSection $UiContract.homeSections.system
     Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
-    Write-UiMenuItem '5' $UiContract.actions.syncApplications 'OpenCode'
+    Write-UiMenuItem '5' $UiContract.actions.syncApplications
     Write-UiMenuItem '0' $UiContract.actions.exit -Muted
     Write-Host ''
     $choice = Read-UiChoice 'Выбери действие'

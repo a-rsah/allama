@@ -70,9 +70,10 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.0.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.0.1' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить GGUF с диска' 'Shared UI contract defines common screen actions'
+    Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Пересобрать provider Allama в OpenCode' 'Shared UI contract defines the OpenCode repair action'
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
@@ -295,14 +296,25 @@ try {
     Assert-Equal $config.model 'remote/keep-default' 'User default model is preserved'
     $backupDirectory = Join-Path $paths.Backups 'opencode'
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 1 'OpenCode config backup is inside portable data'
+    $config.providers.local.package = '@user/custom-provider'
+    Add-Member -InputObject $config.providers.local -MemberType NoteProperty -Name customSetting -Value 'preserve-in-backup'
+    Write-AllamaJsonAtomic -Path $configPath -Value $config
+    & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath -RepairLocalProvider
+    $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
+    Assert-Equal $config.providers.local.package '@opencode/ai/providers/openai-compatible' 'Repair restores the Allama OpenCode provider package'
+    Assert-True ($null -eq $config.providers.local.PSObject.Properties['customSetting']) 'Repair replaces custom fields in the local provider'
+    Assert-True ($null -ne $config.providers.local.models.PSObject.Properties[$model.id]) 'Repair restores the registered model in the local provider'
+    Assert-True ($null -ne $config.providers.remote.models.PSObject.Properties['same-alias']) 'Repair preserves other OpenCode providers'
+    Assert-Equal $config.model 'remote/keep-default' 'Repair preserves the user default model'
+    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 2 'Repair backs up the old local provider before replacing it'
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
-    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 1 'Idempotent connector sync does not create another backup'
+    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 2 'Idempotent connector sync does not create another backup'
 
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode-context.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath -ModelId $model.id -ContextSize 3072 -OutputLimit 2048
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.context 3072 'Runtime context updates the matching model'
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 2048 'Runtime output limit updates the matching model'
-    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 2 'Context update backs up external config inside portable data'
+    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 3 'Context update backs up external config inside portable data'
 
     $registry = Read-AllamaRegistry -Paths $paths
     $registry.models = @()
@@ -316,7 +328,7 @@ try {
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
     Assert-Equal $config.providers.local.name 'Local' 'An empty OpenCode config is restored to the Allama default structure'
-    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 4 'An invalid OpenCode config is backed up before recovery'
+    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 5 'An invalid OpenCode config is backed up before recovery'
 
     $registeredCount = @(Read-AllamaRegistry -Paths $paths).models.Count
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $badModelPath -Family 'Bad' -ParameterCount '1B' -Quantization 'Q4' } 'Invalid GGUF header is rejected'

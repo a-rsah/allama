@@ -1,5 +1,5 @@
 window.allamaUiContract = {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "brand": "ALLAMA",
   "brandVersionSeparator": " · версия ",
   "layout": {
@@ -50,6 +50,7 @@ window.allamaUiContract = {
     "updateInstalledEngines": "Обновить установленные сборки",
     "selectActiveEngine": "Выбрать активную сборку",
     "showEngineDevices": "Показать устройства выбранной сборки",
-    "syncOpenCode": "Синхронизировать OpenCode"
+    "syncOpenCode": "Синхронизировать OpenCode",
+    "repairOpenCodeProvider": "Пересобрать provider Allama в OpenCode"
   }
 };

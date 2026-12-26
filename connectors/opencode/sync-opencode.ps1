@@ -1,6 +1,7 @@
 ﻿param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-    [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json')
+    [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json'),
+    [switch]$RepairLocalProvider
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,6 +97,10 @@ if ($configExisted) {
 if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
 if (-not $Config.providers) { Set-ObjectProperty -Object $Config -Name 'providers' -Value ([pscustomobject]@{}) }
 $providerProperty = $Config.providers.PSObject.Properties[$providerId]
+if ($RepairLocalProvider -and $providerProperty) {
+    $Config.providers.PSObject.Properties.Remove($providerId)
+    $providerProperty = $null
+}
 if (-not $providerProperty) {
     $provider = [pscustomobject]@{
         name = 'Local'

@@ -3,6 +3,7 @@
     [string]$ModelId,
     [int]$ContextSize = 0,
     [int]$OutputLimit = 0,
+    [switch]$RepairOpenCodeProvider,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 
@@ -37,6 +38,8 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
     try {
         if ($Mode -eq 'Context') {
             & $scriptPath -ProjectRoot $ProjectRoot -ModelId $ModelId -ContextSize $ContextSize -OutputLimit $OutputLimit
+        } elseif ($RepairOpenCodeProvider -and $id -ceq 'opencode') {
+            & $scriptPath -ProjectRoot $ProjectRoot -RepairLocalProvider
         } else {
             & $scriptPath -ProjectRoot $ProjectRoot
         }
