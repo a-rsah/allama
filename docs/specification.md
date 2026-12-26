@@ -10,7 +10,7 @@ Local AI Launcher — минималистичное portable-приложени
 
 ## Именование кода и файлов
 
-Новые файлы кода проекта используют `lower-kebab-case`: строчные буквы и дефисы (`start-local-ai.ps1`, `local-ai-state.psm1`, `add-engine-build.ps1`). Это относится к PowerShell, командным файлам и тестам. Исключения — имена, обязательные для инструментов, например `AGENTS.md` и `README.md`. Имена JSON-ключей используют `camelCase`; идентификаторы вариантов и моделей — стабильные строчные ID с дефисами.
+Новые файлы кода проекта используют `lower-kebab-case`: строчные буквы и дефисы (`start-local-ai.ps1`, `local-ai-state.psm1`, `add-engine-build.ps1`). Это относится к PowerShell, командным файлам и тестам. Исключения — имена, обязательные для инструментов, например `AGENTS.md` и `README.md`. Имена JSON-ключей используют `camelCase`; ID вариантов и моделей — стабильные строчные ID из букв, цифр, точек, подчёркиваний и дефисов.
 
 ## Структура portable-приложения
 
@@ -55,7 +55,7 @@ tests/                      # только в checkout, не в portable ZIP
 
 - `engineCatalog` хранит кэш последнего полученного stable version-tag, связанный binary build tag, дату проверки и все обнаруженные варианты с asset URL, digest, размером и доступностью.
 - `engineBuilds` хранит `selectedVariantId` и установленные варианты. Установленная запись ссылается на каталог `engines/<variantId>/` и хранит оба релизных tag и проверенные asset-метаданные.
-- `models` хранит профили внешних GGUF-файлов: `id`, `displayName`, `family`, `parameterCount`, `quantization`, `primaryPath`, `files`, `apiAlias`, `port`, `outputLimit`, `reasoning`, `modalities`.
+- `models` хранит профили внешних GGUF-файлов: `id`, `displayName`, `family`, `parameterCount`, `quantization`, `primaryPath`, `files`, `apiAlias`, `port`, `outputLimit`, `reasoning`, `modalities`. Model ID и API alias строятся из семейства, размера и квантования; короткий суффикс используется только для различения профилей с одинаковыми параметрами.
 - `connectors` хранит включённость, принадлежащие коннектору ID, статус последней синхронизации, время и ошибку отдельно на каждый connector ID.
 - `preferences` задаёт значения по умолчанию для нового профиля и общий предел контекста.
 

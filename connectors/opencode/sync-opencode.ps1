@@ -11,7 +11,43 @@ $Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -
 $ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
 $PreviousManagedIds = @($ConnectorState.managedModelIds | ForEach-Object { [string]$_ })
 $CurrentModels = @($Registry.models | Sort-Object displayName)
-$providerId = 'localai'
+$providerId = 'local'
+$legacyProviderId = 'localai'
+
+function Get-ReadableModelId {
+    param($Model)
+    $family = [regex]::Replace(([string]$Model.family).ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
+    if (-not $family) { $family = 'model' }
+    $parameters = [regex]::Replace(([string]$Model.parameterCount).ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
+    $quantization = [regex]::Replace(([string]$Model.quantization).ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
+    if (-not $parameters) { $parameters = 'unknown' }
+    if (-not $quantization) { $quantization = 'unknown' }
+    return "$family-$parameters-$quantization"
+}
+
+# Re-key profiles created by older Launcher versions to readable OpenCode IDs.
+$idGroups = @{}
+foreach ($model in $CurrentModels) {
+    $baseId = Get-ReadableModelId -Model $model
+    if (-not $idGroups.ContainsKey($baseId)) { $idGroups[$baseId] = @() }
+    $idGroups[$baseId] += $model
+}
+foreach ($baseId in @($idGroups.Keys)) {
+    $group = @($idGroups[$baseId] | Sort-Object primaryPath)
+    foreach ($model in $group) {
+        $newId = $baseId
+        if ($group.Count -gt 1) {
+            $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
+            try { $suffix = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$model.primaryPath))).Replace('-','').Substring(0,8).ToLowerInvariant() }
+            finally { $hashAlgorithm.Dispose() }
+            $newId = "$baseId-$suffix"
+        }
+        $model.id = $newId
+        $model.apiAlias = $newId
+    }
+}
+$Registry.models = @($CurrentModels)
+$CurrentModels = @($Registry.models | Sort-Object displayName)
 
 function Set-ObjectProperty {
     param($Object,[string]$Name,$Value)
@@ -40,7 +76,7 @@ if (-not $Config.providers) { Set-ObjectProperty -Object $Config -Name 'provider
 $providerProperty = $Config.providers.PSObject.Properties[$providerId]
 if (-not $providerProperty) {
     $provider = [pscustomobject]@{
-        name = 'Local AI'
+        name = 'Local'
         package = $Template.providers.local.package
         settings = [pscustomobject]@{ baseURL = 'http://127.0.0.1:9932/v1' }
         models = [pscustomobject]@{}
@@ -48,11 +84,19 @@ if (-not $providerProperty) {
     Set-ObjectProperty -Object $Config.providers -Name $providerId -Value $provider
 } else {
     $provider = $providerProperty.Value
+    if ([string]$provider.package -cne [string]$Template.providers.local.package) { throw "OpenCode provider 'local' already exists and is not managed by Local AI Launcher." }
+    Set-ObjectProperty -Object $provider -Name 'name' -Value 'Local'
     if (-not $provider.models) { Set-ObjectProperty -Object $provider -Name 'models' -Value ([pscustomobject]@{}) }
 }
 
-foreach ($modelId in $PreviousManagedIds) {
-    if ($provider.models.PSObject.Properties[$modelId]) { $provider.models.PSObject.Properties.Remove($modelId) }
+foreach ($managedProviderId in @($providerId,$legacyProviderId)) {
+    $managedProviderProperty = $Config.providers.PSObject.Properties[$managedProviderId]
+    if (-not $managedProviderProperty) { continue }
+    $managedProvider = $managedProviderProperty.Value
+    if (-not $managedProvider.models) { continue }
+    foreach ($modelId in $PreviousManagedIds) {
+        if ($managedProvider.models.PSObject.Properties[$modelId]) { $managedProvider.models.PSObject.Properties.Remove($modelId) }
+    }
 }
 foreach ($model in $CurrentModels) {
     if ($provider.models.PSObject.Properties[[string]$model.id]) { throw "OpenCode model ID collision for '$($model.id)'; no user entry was changed." }

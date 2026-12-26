@@ -14,8 +14,8 @@ $ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
 if ($ModelId -notin @($ConnectorState.managedModelIds)) { return }
 if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { throw "OpenCode config was not found: $ConfigPath" }
 $Config = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
-$providerProperty = $Config.providers.PSObject.Properties['localai']
-if (-not $providerProperty) { throw 'OpenCode Local AI provider is missing.' }
+$providerProperty = $Config.providers.PSObject.Properties['local']
+if (-not $providerProperty) { throw 'OpenCode Local provider is missing.' }
 $ModelProperty = $providerProperty.Value.models.PSObject.Properties[$ModelId]
 if (-not $ModelProperty) { throw "OpenCode model '$ModelId' is missing." }
 $ModelConfig = $ModelProperty.Value

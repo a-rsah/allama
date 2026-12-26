@@ -50,14 +50,25 @@ if ($ParameterCount -notmatch '^[\p{L}\p{N}][\p{L}\p{N}._+-]{0,23}$') { throw '�
 if ($Quantization -notmatch '^[\p{L}\p{N}][\p{L}\p{N}._+-]{0,31}$') { throw 'Некорректное обозначение квантования.' }
 
 $Registry = Read-LocalAIRegistry -Paths $Paths
-$identity = "$($Family.ToLowerInvariant())|$ParameterCount|$Quantization|$primaryPath"
 $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
-try { $identityHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-','').Substring(0,10).ToLowerInvariant() }
+try { $identityHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($primaryPath))).Replace('-','').Substring(0,8).ToLowerInvariant() }
 finally { $hashAlgorithm.Dispose() }
-$slug = [regex]::Replace($Family.ToLowerInvariant(),'[^a-z0-9]+','-').Trim('-')
+$slug = [regex]::Replace($Family.ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
 if (-not $slug) { $slug = 'model' }
-$modelId = "local-ai-$slug-$identityHash"
-$existing = @($Registry.models | Where-Object { $_.id -ceq $modelId }) | Select-Object -First 1
+$parameterSlug = [regex]::Replace($ParameterCount.ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
+$quantizationSlug = [regex]::Replace($Quantization.ToLowerInvariant(),'[^a-z0-9._-]+','-').Trim('-')
+if (-not $parameterSlug) { $parameterSlug = 'unknown' }
+if (-not $quantizationSlug) { $quantizationSlug = 'unknown' }
+$modelId = "$slug-$parameterSlug-$quantizationSlug"
+$existing = @($Registry.models | Where-Object { [string]$_.primaryPath -eq $primaryPath }) | Select-Object -First 1
+$idOwner = @($Registry.models | Where-Object { $_.id -ceq $modelId -and [string]$_.primaryPath -ne $primaryPath }) | Select-Object -First 1
+if ($idOwner) { $modelId = "$modelId-$identityHash" }
+$baseModelId = $modelId
+$collisionIndex = 2
+while (@($Registry.models | Where-Object { $_.id -ceq $modelId -and [string]$_.primaryPath -ne $primaryPath }).Count -gt 0) {
+    $modelId = "$baseModelId-$collisionIndex"
+    $collisionIndex++
+}
 if ($existing -and -not $ReplaceExisting) {
     $answer = Read-Host "Модель '$($existing.displayName)' уже зарегистрирована. Обновить профиль? Введи Y"
     if ($answer -notmatch '^(?i)y$') { Write-Host 'Регистрация отменена.'; return }
@@ -74,13 +85,13 @@ $entry = [pscustomobject]@{
     displayName = if ($existing) { [string]$existing.displayName } else { $displayName }
     primaryPath = $primaryPath
     files = @($sourceFiles | ForEach-Object { [IO.Path]::GetFullPath($_.FullName) })
-    apiAlias = if ($existing) { [string]$existing.apiAlias } else { $modelId }
+    apiAlias = $modelId
     port = $port
     outputLimit = if ($existing) { [int]$existing.outputLimit } else { [int]$Registry.preferences.defaultOutputLimit }
     reasoning = if ($existing) { [string]$existing.reasoning } else { [string]$Registry.preferences.defaultReasoning }
     modalities = if ($existing) { @($existing.modalities) } else { @('text') }
 }
-$Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId }) + @($entry)
+$Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and (-not $existing -or $_.id -cne $existing.id) }) + @($entry)
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host "Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green

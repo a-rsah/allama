@@ -154,6 +154,7 @@ try {
     $registry = Read-LocalAIRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.family -ceq 'Contract' }) | Select-Object -First 1
     Assert-True ($null -ne $model) 'Registration stores a model profile'
+    Assert-Equal $model.id 'contract-7b-q4_k_m' 'New model ID is readable and based on model details'
     Assert-Equal $model.files[0] ([IO.Path]::GetFullPath($modelPath)) 'Registration stores the external absolute GGUF path'
     Assert-True (Test-Path -LiteralPath $modelPath) 'Registration leaves the source model in place'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'models'))) 'Registration does not create an app-local models directory'
@@ -203,8 +204,11 @@ try {
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
     Assert-True ($null -eq $config.providers.localai.models.PSObject.Properties['old-managed']) 'Stale owned OpenCode entry is removed'
     Assert-True ($null -ne $config.providers.localai.models.PSObject.Properties['manual-model']) 'Unmanaged OpenCode entry is preserved'
-    Assert-True ($null -ne $config.providers.localai.models.PSObject.Properties[$model.id]) 'Registered model is projected to OpenCode'
-    Assert-Equal $config.providers.localai.models.PSObject.Properties[$model.id].Value.limit.output 4096 'OpenCode projection uses the model output limit'
+    Assert-True ($null -ne $config.providers.local.models.PSObject.Properties[$model.id]) 'Registered model is projected to OpenCode'
+    Assert-Equal $config.providers.local.name 'Local' 'OpenCode provider has a short readable name'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.name 'Contract 7B (Q4_K_M)' 'OpenCode model name remains human readable'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.modelID $model.id 'OpenCode API alias matches the readable model ID'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 4096 'OpenCode projection uses the model output limit'
     Assert-Equal $config.providers.localai.settings.preserved 'yes' 'Existing provider settings are preserved'
     Assert-Equal $config.providers.remote.models.'same-alias'.limit.context 777 'Other provider alias collision is not changed'
     Assert-Equal $config.model 'remote/keep-default' 'User default model is preserved'
@@ -215,8 +219,8 @@ try {
 
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode-context.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath -ModelId $model.id -ContextSize 3072 -OutputLimit 2048
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-    Assert-Equal $config.providers.localai.models.PSObject.Properties[$model.id].Value.limit.context 3072 'Runtime context updates the matching model'
-    Assert-Equal $config.providers.localai.models.PSObject.Properties[$model.id].Value.limit.output 2048 'Runtime output limit updates the matching model'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.context 3072 'Runtime context updates the matching model'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 2048 'Runtime output limit updates the matching model'
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 2 'Context update backs up external config inside portable data'
 
     $registry = Read-LocalAIRegistry -Paths $paths
@@ -224,7 +228,7 @@ try {
     Write-LocalAIRegistry -Paths $paths -Registry $registry
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-    Assert-True ($null -eq $config.providers.localai.models.PSObject.Properties[$model.id]) 'Removed profile is removed from OpenCode'
+    Assert-True ($null -eq $config.providers.local.models.PSObject.Properties[$model.id]) 'Removed profile is removed from OpenCode'
     Assert-True ($null -ne $config.providers.localai.models.PSObject.Properties['manual-model']) 'Unmanaged OpenCode entry remains after cleanup'
 
     $registeredCount = @(Read-LocalAIRegistry -Paths $paths).models.Count

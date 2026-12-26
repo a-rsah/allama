@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$ArchivePath = (Join-Path (Join-Path (Join-Path $PSScriptRoot '..\release') 'publish') 'LocalAI-Launcher-v0.2.0.zip')
+    [string]$ArchivePath = (Join-Path (Join-Path $PSScriptRoot '..\release') 'LocalAI-Launcher-v0.2.1.zip')
 )
 
 $ErrorActionPreference = 'Stop'
