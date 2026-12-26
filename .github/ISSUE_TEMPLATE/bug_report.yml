@@ -1,0 +1,40 @@
+name: Сообщить об ошибке
+description: Опишите воспроизводимую проблему в Allama
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Для уязвимостей используйте приватный канал из SECURITY.md, а не публичную форму.
+  - type: input
+    id: version
+    attributes:
+      label: Версия Allama
+      placeholder: Например, 1.0.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows и PowerShell
+      placeholder: Windows 11 x64, Windows PowerShell 5.1
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги для воспроизведения
+      description: Удали из описания токены, личные пути и другие секреты.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло
+    validations:
+      required: true

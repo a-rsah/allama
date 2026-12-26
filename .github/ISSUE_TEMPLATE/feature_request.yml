@@ -1,0 +1,22 @@
+name: Предложить улучшение
+description: Опишите задачу пользователя и желаемый результат
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу нужно решить?
+      description: Опишите текущую проблему или ограничение.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Какой результат был бы полезен?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Рассмотренные варианты
+      description: Необязательно.
