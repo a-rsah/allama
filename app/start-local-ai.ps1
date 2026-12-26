@@ -72,13 +72,30 @@ function Show-Overview {
     Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
     Write-Host ''
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-    if ($selected) { Write-UiStatus -State 'ok' -Text ("Движок: {0}" -f $selected.displayName) }
+    $engineReady = $false
+    if ($selected) {
+        $serverPath = Join-Path (Join-Path $Paths.Engines $selected.relativePath) 'llama-server.exe'
+        $engineReady = Test-Path -LiteralPath $serverPath -PathType Leaf
+        if ($engineReady) { Write-UiStatus -State 'ok' -Text ("Движок: {0} · {1} (build {2})" -f $selected.displayName,$selected.stableTag,$selected.buildTag) }
+        else { Write-UiStatus -State 'warn' -Text ("Движок: не найден llama-server.exe для {0}" -f $selected.displayName) }
+    }
     else { Write-UiStatus -State 'warn' -Text 'Движок: не выбран' }
-    Write-UiStatus -State 'info' -Text ("Модели: {0} зарегистрировано" -f $registry.models.Count)
+    $models = @($registry.models)
+    $availableModels = @($models | Where-Object {
+        $missingFiles = @($_.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
+        $missingFiles -eq 0
+    })
+    if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Модели: пока нет зарегистрированных GGUF' }
+    elseif (-not $engineReady) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} с доступными файлами; движок не готов" -f $availableModels.Count,$models.Count) }
+    elseif ($availableModels.Count -eq $models.Count) { Write-UiStatus -State 'ok' -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
+    else { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} готовы; у остальных недоступны файлы GGUF" -f $availableModels.Count,$models.Count) }
     $connector = $registry.connectors.PSObject.Properties['opencode'].Value
     if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
     elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
-    elseif ($connector.status -ceq 'needs-sync') { Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация' }
+    elseif ($connector.status -ceq 'needs-sync') {
+        Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация'
+        if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
+    }
     else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
 }
 
@@ -217,32 +234,79 @@ function Show-EngineManager {
 function Update-ModelProfile {
     $model = Read-ModelSelection
     if (-not $model) { return }
-    Write-UiSection ("Профиль: {0}" -f $model.displayName)
-    Write-Host '  Enter оставляет текущее значение.' -ForegroundColor DarkGray
-    $name = Read-UiChoice "Имя (Enter: $($model.displayName))"
-    $alias = Read-UiChoice "API alias (Enter: $($model.apiAlias))"
-    $port = Read-UiChoice "Порт 1024–65535 (Enter: $($model.port))"
-    $output = Read-UiChoice "Лимит вывода (Enter: $($model.outputLimit))"
-    $reasoning = Read-UiChoice "Reasoning auto/on/off (Enter: $($model.reasoning))"
-    $path = Read-UiChoice 'Путь к GGUF (Enter: оставить текущий)'
-    $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
-    if ($name) { $update.DisplayName = $name }
-    if ($alias) { $update.ApiAlias = $alias }
-    if ($port) {
-        $portValue = 0
-        if ([int]::TryParse($port,[ref]$portValue)) { $update.Port = $portValue }
-        else { Write-Host 'Порт оставлен без изменений: нужно целое число.' -ForegroundColor Yellow }
+    while ($true) {
+        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+        if (-not $model) { return }
+        Clear-Host
+        Write-UiSection ("Профиль: {0}" -f $model.displayName)
+        $primaryFile = [IO.Path]::GetFileName([string]$model.primaryPath)
+        $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
+        $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
+        Write-Host ("  GGUF      : {0} [{1}]" -f $primaryFile,$fileState) -ForegroundColor Gray
+        Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
+        Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
+        Write-Host ''
+        Write-UiMenuItem '1' 'Имя модели' $model.displayName
+        Write-UiMenuItem '2' 'API alias' $model.apiAlias
+        Write-UiMenuItem '3' 'Порт' ([string]$model.port)
+        Write-UiMenuItem '4' 'Лимит вывода' ("{0} токенов" -f $model.outputLimit)
+        Write-UiMenuItem '5' 'Reasoning' $model.reasoning
+        Write-UiMenuItem '6' 'Путь к GGUF' $primaryFile
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери поле (Enter — назад)'
+        if (-not $choice -or $choice -eq '0') { return }
+
+        $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
+        switch ($choice) {
+            '1' {
+                $value = Read-UiChoice 'Новое имя (Enter — отмена)'
+                if ($value) { $update.DisplayName = $value }
+            }
+            '2' {
+                $value = Read-UiChoice 'Новый API alias (строчные буквы, цифры, . _ -; Enter — отмена)'
+                if ($value) { $update.ApiAlias = $value }
+            }
+            '3' {
+                $value = Read-UiChoice 'Новый порт 1024–65535 (Enter — отмена)'
+                if ($value) {
+                    $number = 0
+                    if (-not [int]::TryParse($value,[ref]$number)) { Write-Host '  [!] Введи целое число.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+                    $update.Port = $number
+                }
+            }
+            '4' {
+                $value = Read-UiChoice 'Новый лимит вывода в токенах (Enter — отмена)'
+                if ($value) {
+                    $number = 0
+                    if (-not [int]::TryParse($value,[ref]$number)) { Write-Host '  [!] Введи положительное целое число.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+                    $update.OutputLimit = $number
+                }
+            }
+            '5' {
+                $value = Read-UiChoice 'Reasoning: auto, on или off (Enter — отмена)'
+                if ($value) { $update.Reasoning = $value }
+            }
+            '6' {
+                $value = Read-UiChoice 'Полный путь к основному GGUF (Enter — отмена)'
+                if ($value) { $update.PrimaryPath = $value }
+            }
+            default { Write-Host '  [!] Выбери поле из меню.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+        }
+        if ($update.Count -gt 2) {
+            try {
+                & (Join-Path $PSScriptRoot 'actions\update-model.ps1') @update
+                Write-Host ''
+                [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
+            }
+            catch {
+                Write-Host ''
+                Write-Host '  [error] ' -NoNewline -ForegroundColor Red
+                Write-Host $_.Exception.Message -ForegroundColor Red
+                [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
+            }
+        }
     }
-    if ($output) {
-        $value = 0
-        if ([int]::TryParse($output,[ref]$value) -and $value -gt 0) { $update.OutputLimit = $value }
-        else { Write-Host 'Лимит оставлен без изменений: нужно положительное целое число.' -ForegroundColor Yellow }
-    }
-    if ($reasoning -match '^(?i:auto|on|off)$') { $update.Reasoning = $reasoning.ToLowerInvariant() }
-    elseif ($reasoning) { Write-Host 'Reasoning оставлен без изменений.' -ForegroundColor Yellow }
-    if ($path) { $update.PrimaryPath = $path }
-    if ($update.Count -gt 2) { & (Join-Path $PSScriptRoot 'actions\update-model.ps1') @update }
-    else { Write-Host 'Изменений нет.' -ForegroundColor DarkGray }
 }
 
 function Update-ModelServerSettings {
