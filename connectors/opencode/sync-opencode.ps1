@@ -1,12 +1,12 @@
-﻿param(
+param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json')
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
 $ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
 $PreviousManagedIds = @($ConnectorState.managedModelIds | ForEach-Object { [string]$_ })
@@ -106,7 +106,7 @@ if (-not $providerProperty) {
     Set-ObjectProperty -Object $Config.providers -Name $providerId -Value $provider
 } else {
     $provider = $providerProperty.Value
-    if ([string]$provider.package -cne [string]$Template.providers.local.package) { throw "OpenCode provider 'local' already exists and is not managed by Local AI Launcher." }
+    if ([string]$provider.package -cne [string]$Template.providers.local.package) { throw "OpenCode provider 'local' already exists and is not managed by Allama." }
     Set-ObjectProperty -Object $provider -Name 'name' -Value 'Local'
     if (-not $provider.models) { Set-ObjectProperty -Object $provider -Name 'models' -Value ([pscustomobject]@{}) }
 }
@@ -125,11 +125,11 @@ foreach ($model in $CurrentModels) {
     Set-ObjectProperty -Object $provider.models -Name ([string]$model.id) -Value (New-OpenCodeModel -Model $model)
 }
 
-$candidateJson = ConvertTo-LocalAIJson -Value $Config
+$candidateJson = ConvertTo-AllamaJson -Value $Config
 $null = $candidateJson | ConvertFrom-Json -ErrorAction Stop
 $changed = $true
 if ($configExisted -and -not $configNeedsRecovery) {
-    $previousJson = ConvertTo-LocalAIJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
+    $previousJson = ConvertTo-AllamaJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
     $changed = $previousJson -cne $candidateJson
 }
 if ($changed) {
@@ -143,8 +143,8 @@ if ($changed) {
         Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
         Write-Host "Резервная копия OpenCode: $backupPath" -ForegroundColor DarkGray
     }
-    Write-LocalAIJsonAtomic -Path $ConfigPath -Value $Config
+    Write-AllamaJsonAtomic -Path $ConfigPath -Value $Config
 }
 $ConnectorState.managedModelIds = @($CurrentModels | ForEach-Object { [string]$_.id })
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host "  [ok] OpenCode синхронизирован: $($CurrentModels.Count) моделей." -ForegroundColor Green

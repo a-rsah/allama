@@ -1,9 +1,9 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 
 function Get-GitHubRelease {
     param([Parameter(Mandatory = $true)][string]$Uri)
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    return Invoke-RestMethod -Uri $Uri -Headers @{ 'User-Agent' = 'LocalAI-Launcher'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 60
+    return Invoke-RestMethod -Uri $Uri -Headers @{ 'User-Agent' = 'Allama'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 60
 }
 
 function Get-AssetSha256 {
@@ -106,7 +106,7 @@ function Get-LLamaLatestCatalog {
     }
 }
 
-function Format-LocalAIByteCount {
+function Format-AllamaByteCount {
     param([long]$Bytes)
     if ($Bytes -ge 1GB) { return ('{0:N1} GiB' -f ($Bytes / 1GB)) }
     if ($Bytes -ge 1MB) { return ('{0:N1} MiB' -f ($Bytes / 1MB)) }
@@ -114,12 +114,12 @@ function Format-LocalAIByteCount {
     return "$Bytes B"
 }
 
-function Write-LocalAIInlineDownloadProgress {
+function Write-AllamaInlineDownloadProgress {
     param([string]$Name,[long]$Downloaded,[long]$Total)
     try {
         if ([Console]::IsOutputRedirected) { return }
         $width = [Math]::Max(48,[Console]::WindowWidth - 1)
-        $byteText = Format-LocalAIByteCount -Bytes $Downloaded
+        $byteText = Format-AllamaByteCount -Bytes $Downloaded
         $percentText = if ($Total -gt 0) { '{0,3}%' -f [Math]::Min(100,[Math]::Floor(100 * $Downloaded / $Total)) } else { '     ' }
         $visibleName = [string]$Name
         if ($visibleName.Length -gt 26) { $visibleName = $visibleName.Substring(0,11) + '...' + $visibleName.Substring($visibleName.Length - 12) }
@@ -139,7 +139,7 @@ function Write-LocalAIInlineDownloadProgress {
     } catch { }
 }
 
-function Expand-LocalAIArchive {
+function Expand-AllamaArchive {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$ArchivePath,
@@ -154,7 +154,7 @@ function Expand-LocalAIArchive {
     foreach ($entry in $archive.Entries) { $totalBytes += [long]$entry.Length }
     $extractedBytes = [long]0
     try {
-        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted 0 -Total $totalBytes
+        Write-AllamaInlineExtractProgress -Name $archiveName -Extracted 0 -Total $totalBytes
         $lastProgressAt = Get-Date
         $lastPercent = -1
         $buffer = New-Object byte[] 65536
@@ -182,7 +182,7 @@ function Expand-LocalAIArchive {
                     $now = Get-Date
                     $percent = if ($totalBytes -gt 0) { [int][Math]::Floor(100 * $extractedBytes / $totalBytes) } else { -1 }
                     if ($percent -ne $lastPercent -or ($now - $lastProgressAt).TotalMilliseconds -ge 250) {
-                        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
+                        Write-AllamaInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
                         $lastProgressAt = $now
                         $lastPercent = $percent
                     }
@@ -192,7 +192,7 @@ function Expand-LocalAIArchive {
                 if ($inputStream) { $inputStream.Dispose() }
             }
         }
-        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
+        Write-AllamaInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
         try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
     } catch {
         try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
@@ -200,12 +200,12 @@ function Expand-LocalAIArchive {
     } finally { $archive.Dispose() }
 }
 
-function Write-LocalAIInlineExtractProgress {
+function Write-AllamaInlineExtractProgress {
     param([string]$Name,[long]$Extracted,[long]$Total)
     try {
         if ([Console]::IsOutputRedirected) { return }
         $width = [Math]::Max(48,[Console]::WindowWidth - 1)
-        $byteText = Format-LocalAIByteCount -Bytes $Extracted
+        $byteText = Format-AllamaByteCount -Bytes $Extracted
         $percentText = if ($Total -gt 0) { '{0,3}%' -f [Math]::Min(100,[Math]::Floor(100 * $Extracted / $Total)) } else { '     ' }
         $visibleName = [string]$Name
         if ($visibleName.Length -gt 26) { $visibleName = $visibleName.Substring(0,11) + '...' + $visibleName.Substring($visibleName.Length - 12) }
@@ -237,7 +237,7 @@ function Save-VerifiedAsset {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $request = [Net.HttpWebRequest]::Create([uri][string]$Asset.url)
         $request.Method = 'GET'
-        $request.UserAgent = 'LocalAI-Launcher'
+        $request.UserAgent = 'Allama'
         $request.Timeout = 1800000
         $request.ReadWriteTimeout = 1800000
         $response = $null
@@ -250,7 +250,7 @@ function Save-VerifiedAsset {
             $outputStream = [IO.File]::Open($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
             $buffer = New-Object byte[] 65536
             $downloadedBytes = [long]0
-            Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded 0 -Total $totalBytes
+            Write-AllamaInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded 0 -Total $totalBytes
             $lastProgressAt = Get-Date
             $lastPercent = -1
             while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
@@ -259,13 +259,13 @@ function Save-VerifiedAsset {
                 $now = Get-Date
                 $percent = if ($totalBytes -gt 0) { [int][Math]::Floor(100 * $downloadedBytes / $totalBytes) } else { -1 }
                 if ($percent -ne $lastPercent -or ($now - $lastProgressAt).TotalMilliseconds -ge 250) {
-                    Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
+                    Write-AllamaInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
                     $lastProgressAt = $now
                     $lastPercent = $percent
                 }
             }
             $outputStream.Flush()
-            Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
+            Write-AllamaInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
             Write-Host ''
         } finally {
             if ($outputStream) { $outputStream.Dispose() }
@@ -285,4 +285,4 @@ function Save-VerifiedAsset {
     }
 }
 
-Export-ModuleMember -Function Get-LLamaLatestCatalog,Save-VerifiedAsset,Expand-LocalAIArchive
+Export-ModuleMember -Function Get-LLamaLatestCatalog,Save-VerifiedAsset,Expand-AllamaArchive

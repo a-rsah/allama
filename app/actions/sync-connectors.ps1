@@ -1,4 +1,4 @@
-﻿param(
+param(
     [ValidateSet('Registry','Context')][string]$Mode = 'Registry',
     [string]$ModelId,
     [int]$ContextSize = 0,
@@ -7,9 +7,9 @@
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $connectorRoot = Join-Path $ProjectRoot 'connectors'
 foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | Sort-Object Name)) {
     $manifestPath = Join-Path $directory.FullName 'connector.json'
@@ -40,14 +40,14 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
         } else {
             & $scriptPath -ProjectRoot $ProjectRoot
         }
-        $fresh = Read-LocalAIRegistry -Paths $Paths
+        $fresh = Read-AllamaRegistry -Paths $Paths
         $freshState = $fresh.connectors.PSObject.Properties[$id].Value
         $freshState.status = 'synced'
         $freshState.lastSyncedAt = (Get-Date).ToString('o')
         $freshState.lastError = $null
-        Write-LocalAIRegistry -Paths $Paths -Registry $fresh
+        Write-AllamaRegistry -Paths $Paths -Registry $fresh
     } catch {
-        $fresh = Read-LocalAIRegistry -Paths $Paths
+        $fresh = Read-AllamaRegistry -Paths $Paths
         $freshStateProperty = $fresh.connectors.PSObject.Properties[$id]
         if (-not $freshStateProperty) {
             Add-Member -InputObject $fresh.connectors -MemberType NoteProperty -Name $id -Value $connectorState
@@ -55,7 +55,7 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
         }
         $freshStateProperty.Value.status = 'needs-sync'
         $freshStateProperty.Value.lastError = $_.Exception.Message
-        Write-LocalAIRegistry -Paths $Paths -Registry $fresh
+        Write-AllamaRegistry -Paths $Paths -Registry $fresh
         Write-Host ''
         Write-Host "  [!] $($manifest.displayName): синхронизация не выполнена." -ForegroundColor Yellow
         Write-Host "      $($_.Exception.Message)" -ForegroundColor Gray

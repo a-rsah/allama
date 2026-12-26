@@ -42,7 +42,7 @@ function renderScreen(screen, fixture) {
   if (screen === 'home') {
     rows.push(
       '<span class="cyan">  +----------------------------------------------------------+</span>',
-      '<span class="cyan">  | LOCAL AI LAUNCHER                                        |</span>',
+      '<span class="cyan">  | ALLAMA                                        |</span>',
       '<span class="dim">  | GGUF  /  llama.cpp  /  OpenCode                          |</span>',
       '<span class="cyan">  +----------------------------------------------------------+</span>',
       ''

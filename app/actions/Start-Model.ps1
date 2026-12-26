@@ -1,12 +1,12 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
 if (-not $Model) { throw "Модель $ModelId не зарегистрирована." }
 foreach ($file in @($Model.files)) {
@@ -26,8 +26,8 @@ if ($ExistingListener) {
     $OwnerIds = ($ExistingListener.OwningProcess | Sort-Object -Unique) -join ', '
     throw "Порт $Port уже занят процессом $OwnerIds. Останови его и повтори запуск."
 }
-$ServerOptions = Get-LocalAIServerOptions -Model $Model
-$Arguments = New-LocalAIServerArguments -Model $Model -Backend $Build.backend
+$ServerOptions = Get-AllamaServerOptions -Model $Model
+$Arguments = New-AllamaServerArguments -Model $Model -Backend $Build.backend
 Write-Host ''
 Write-Host '  +-- ЗАПУСК МОДЕЛИ ----------------------------------------+' -ForegroundColor DarkCyan
 Write-Host "  Модель   : $($Model.displayName)" -ForegroundColor White

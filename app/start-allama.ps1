@@ -1,9 +1,9 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-Import-Module (Join-Path $PSScriptRoot 'lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
+Import-Module (Join-Path $PSScriptRoot 'lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 
-function Get-Registry { Read-LocalAIRegistry -Paths $Paths }
+function Get-Registry { Read-AllamaRegistry -Paths $Paths }
 
 function Get-RegisteredModels {
     $registry = Get-Registry
@@ -67,7 +67,7 @@ function Show-Overview {
     $registry = Get-Registry
     Clear-Host
     Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
-    Write-Host '  | LOCAL AI LAUNCHER                                        |' -ForegroundColor Cyan
+    Write-Host '  | ALLAMA                                        |' -ForegroundColor Cyan
     Write-Host '  | GGUF  /  llama.cpp  /  OpenCode                          |' -ForegroundColor Gray
     Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
     Write-Host ''
@@ -215,7 +215,7 @@ function Show-InstalledEngineManager {
             }
         } elseif ($deviceChoice -and $choice -eq $deviceChoice) {
             $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
-            $deviceCheck = Invoke-LocalAIExecutable -FilePath $server -Arguments @('--list-devices')
+            $deviceCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--list-devices')
             if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
             $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
         } else {
@@ -476,7 +476,7 @@ function Update-ModelServerSettings {
     if (-not $model) { return }
     while ($true) {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
-        $options = Get-LocalAIServerOptions -Model $model
+        $options = Get-AllamaServerOptions -Model $model
         Clear-Host
         Write-UiSection ("Параметры llama-server: {0}" -f $model.displayName)
         Write-Host '  Enter у параметра возвращает к профилю модели.' -ForegroundColor DarkGray

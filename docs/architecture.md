@@ -4,11 +4,11 @@
 
 ## Runtime-компоненты
 
-- `start.cmd` передаёт управление `app/start-local-ai.ps1` относительно каталога приложения.
-- `app/start-local-ai.ps1` содержит минимальное консольное меню и вызывает actions.
+- `start.cmd` передаёт управление `app/start-allama.ps1` относительно каталога приложения.
+- `app/start-allama.ps1` содержит минимальное консольное меню и вызывает actions.
 - `app/actions/` реализует операции регистрации/редактирования/удаления модели, каталог/установку/выбор/обновление движка, запуск и синхронизацию.
-- `app/lib/local-ai-state.psm1` определяет пути, начальный реестр, проверку схемы и атомарную запись.
-- `app/lib/local-ai-engine-catalog.psm1` читает stable release, связанный build tag, варианты assets и проверяет загружаемые архивы.
+- `app/lib/allama-state.psm1` определяет пути, начальный реестр, проверку схемы и атомарную запись.
+- `app/lib/allama-engine-catalog.psm1` читает stable release, связанный build tag, варианты assets и проверяет загружаемые архивы.
 - `connectors/<id>/connector.json` описывает адаптер; `sync-connectors.ps1` вызывает его операции.
 
 ## Хранение

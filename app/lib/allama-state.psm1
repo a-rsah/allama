@@ -1,6 +1,6 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 
-function Get-LocalAIPaths {
+function Get-AllamaPaths {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
 
@@ -15,7 +15,7 @@ function Get-LocalAIPaths {
     }
 }
 
-function New-LocalAIRegistry {
+function New-AllamaRegistry {
     return [pscustomobject]@{
         schemaVersion = 2
         engineCatalog = [pscustomobject]@{ stableTag = $null; buildTag = $null; checkedAt = $null; variants = @() }
@@ -28,7 +28,7 @@ function New-LocalAIRegistry {
     }
 }
 
-function New-LocalAIServerOptions {
+function New-AllamaServerOptions {
     return [pscustomobject]@{
         gpuLayers = 'auto'
         kvOffload = $true
@@ -44,7 +44,7 @@ function New-LocalAIServerOptions {
     }
 }
 
-function Get-LocalAIServerOptions {
+function Get-AllamaServerOptions {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Model)
 
@@ -53,11 +53,11 @@ function Get-LocalAIServerOptions {
     return $saved.Value
 }
 
-function New-LocalAIServerArguments {
+function New-AllamaServerArguments {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Model,[Parameter(Mandatory = $true)][string]$Backend)
 
-    $options = Get-LocalAIServerOptions -Model $Model
+    $options = Get-AllamaServerOptions -Model $Model
     $gpuLayers = if ($options.gpuLayers -ceq 'auto') { if ($Backend -ceq 'cpu') { '0' } else { 'all' } } else { [string]$options.gpuLayers }
     if ($Backend -ceq 'cpu' -and ($gpuLayers -ceq 'all' -or [int]$gpuLayers -gt 0)) { throw 'Для CPU-сборки GPU layers должны быть auto или 0.' }
     $arguments = @('-m',[string]$Model.primaryPath,'--alias',[string]$Model.apiAlias,'--n-gpu-layers',$gpuLayers)
@@ -73,7 +73,7 @@ function New-LocalAIServerArguments {
     return $arguments
 }
 
-function Test-LocalAIWritableDirectory {
+function Test-AllamaWritableDirectory {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $probePath = Join-Path $Path ('.local-ai-write-check-' + [guid]::NewGuid().ToString('N'))
@@ -86,7 +86,7 @@ function Test-LocalAIWritableDirectory {
     }
 }
 
-function ConvertTo-LocalAIJson {
+function ConvertTo-AllamaJson {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Value,[int]$Depth = 100)
 
@@ -161,27 +161,27 @@ function ConvertTo-LocalAIJson {
     return $builder.ToString()
 }
 
-function Initialize-LocalAIState {
+function Initialize-AllamaState {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
 
-    $paths = Get-LocalAIPaths -ProjectRoot $ProjectRoot
+    $paths = Get-AllamaPaths -ProjectRoot $ProjectRoot
     if (-not (Test-Path -LiteralPath $paths.Root -PathType Container)) { throw "Application directory does not exist: $($paths.Root)" }
-    Test-LocalAIWritableDirectory -Path $paths.Root
+    Test-AllamaWritableDirectory -Path $paths.Root
     New-Item -ItemType Directory -Path $paths.Data,$paths.Staging,$paths.Engines -Force | Out-Null
     if (-not (Test-Path -LiteralPath $paths.Registry -PathType Leaf)) {
-        Write-LocalAIJsonAtomic -Path $paths.Registry -Value (New-LocalAIRegistry)
+        Write-AllamaJsonAtomic -Path $paths.Registry -Value (New-AllamaRegistry)
     }
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $existingJson = Get-Content -LiteralPath $paths.Registry -Encoding UTF8 -Raw
-    $formattedJson = ConvertTo-LocalAIJson -Value $registry
+    $formattedJson = ConvertTo-AllamaJson -Value $registry
     if ($existingJson -cne $formattedJson) {
-        Write-LocalAIJsonAtomic -Path $paths.Registry -Value $registry
+        Write-AllamaJsonAtomic -Path $paths.Registry -Value $registry
     }
     return $paths
 }
 
-function Write-LocalAIJsonAtomic {
+function Write-AllamaJsonAtomic {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$Path,[Parameter(Mandatory = $true)]$Value)
 
@@ -190,7 +190,7 @@ function Write-LocalAIJsonAtomic {
     $temporaryPath = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.tmp.' + [guid]::NewGuid().ToString('N'))
     $replacementBackupPath = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.replace-backup.' + [guid]::NewGuid().ToString('N'))
     try {
-        $json = ConvertTo-LocalAIJson -Value $Value
+        $json = ConvertTo-AllamaJson -Value $Value
         $null = $json | ConvertFrom-Json -ErrorAction Stop
         [IO.File]::WriteAllText($temporaryPath,$json,[Text.UTF8Encoding]::new($false))
         if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -204,7 +204,7 @@ function Write-LocalAIJsonAtomic {
     }
 }
 
-function Invoke-LocalAIExecutable {
+function Invoke-AllamaExecutable {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -233,7 +233,7 @@ function Invoke-LocalAIExecutable {
     } finally { $process.Dispose() }
 }
 
-function Assert-LocalAIRegistry {
+function Assert-AllamaRegistry {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Registry)
 
@@ -311,23 +311,23 @@ function Assert-LocalAIRegistry {
     }
 }
 
-function Read-LocalAIRegistry {
+function Read-AllamaRegistry {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Paths)
 
     if (-not (Test-Path -LiteralPath $Paths.Registry -PathType Leaf)) { throw "Application registry does not exist: $($Paths.Registry)" }
     try { $registry = Get-Content -LiteralPath $Paths.Registry -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop }
     catch { throw "Application registry is invalid JSON: $($Paths.Registry). $($_.Exception.Message)" }
-    Assert-LocalAIRegistry -Registry $registry
+    Assert-AllamaRegistry -Registry $registry
     return $registry
 }
 
-function Write-LocalAIRegistry {
+function Write-AllamaRegistry {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Paths,[Parameter(Mandatory = $true)]$Registry)
 
-    Assert-LocalAIRegistry -Registry $Registry
-    Write-LocalAIJsonAtomic -Path $Paths.Registry -Value $Registry
+    Assert-AllamaRegistry -Registry $Registry
+    Write-AllamaJsonAtomic -Path $Paths.Registry -Value $Registry
 }
 
 function Get-GGUFSegmentSet {
@@ -353,4 +353,4 @@ function Get-GGUFSegmentSet {
     return $files
 }
 
-Export-ModuleMember -Function Get-LocalAIPaths,New-LocalAIRegistry,New-LocalAIServerOptions,Get-LocalAIServerOptions,New-LocalAIServerArguments,ConvertTo-LocalAIJson,Initialize-LocalAIState,Read-LocalAIRegistry,Write-LocalAIRegistry,Write-LocalAIJsonAtomic,Invoke-LocalAIExecutable,Get-GGUFSegmentSet,Assert-LocalAIRegistry
+Export-ModuleMember -Function Get-AllamaPaths,New-AllamaRegistry,New-AllamaServerOptions,Get-AllamaServerOptions,New-AllamaServerArguments,ConvertTo-AllamaJson,Initialize-AllamaState,Read-AllamaRegistry,Write-AllamaRegistry,Write-AllamaJsonAtomic,Invoke-AllamaExecutable,Get-GGUFSegmentSet,Assert-AllamaRegistry

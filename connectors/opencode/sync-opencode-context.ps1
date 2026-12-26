@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [Parameter(Mandatory = $true)][ValidateRange(1,2147483647)][int]$ContextSize,
     [Parameter(Mandatory = $true)][ValidateRange(1,2147483647)][int]$OutputLimit,
@@ -7,9 +7,9 @@
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
 if ($ModelId -notin @($ConnectorState.managedModelIds)) { return }
 if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { throw "OpenCode config was not found: $ConfigPath" }
@@ -24,14 +24,14 @@ if ($ModelConfig.limit.PSObject.Properties['context']) { $ModelConfig.limit.cont
 else { Add-Member -InputObject $ModelConfig.limit -MemberType NoteProperty -Name 'context' -Value $ContextSize }
 if ($ModelConfig.limit.PSObject.Properties['output']) { $ModelConfig.limit.output = $OutputLimit }
 else { Add-Member -InputObject $ModelConfig.limit -MemberType NoteProperty -Name 'output' -Value $OutputLimit }
-$candidateJson = ConvertTo-LocalAIJson -Value $Config
-$previousJson = ConvertTo-LocalAIJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
+$candidateJson = ConvertTo-AllamaJson -Value $Config
+$previousJson = ConvertTo-AllamaJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
 if ($previousJson -cne $candidateJson) {
     $backupDirectory = Join-Path $Paths.Backups 'opencode'
     New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
     $backupName = "opencode.json.backup.$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').$PID.$([guid]::NewGuid().ToString('N'))"
     $backupPath = Join-Path $backupDirectory $backupName
     Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
-    Write-LocalAIJsonAtomic -Path $ConfigPath -Value $Config
+    Write-AllamaJsonAtomic -Path $ConfigPath -Value $Config
 }
 Write-Host "  [ok] OpenCode: контекст $ContextSize, вывод $OutputLimit для $ModelId." -ForegroundColor Green

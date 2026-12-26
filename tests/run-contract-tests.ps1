@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function Assert-True {
@@ -40,7 +40,7 @@ foreach ($jsonFile in $jsonFiles) {
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('local-ai-contract-' + [guid]::NewGuid().ToString('N'))
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('allama-contract-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
 try {
     $archivePath = Join-Path $testRoot 'portable.zip'
@@ -50,8 +50,8 @@ try {
     finally { $archive.Dispose() }
 
     Assert-True ($entries -contains 'start.cmd') 'Launcher is at ZIP root'
-    Assert-True ($entries -contains 'app/start-local-ai.ps1') 'Application entrypoint is packaged'
-    Assert-True ($entries -contains 'app/lib/local-ai-state.psm1') 'State module is packaged'
+    Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
+    Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
     Assert-True ($entries -contains 'app/actions/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|engines|models|\.git)(/|$)|\.gguf($|\.)' })
@@ -65,44 +65,44 @@ try {
 
     $portableRoot = Join-Path $testRoot 'extracted app with spaces'
     [IO.Compression.ZipFile]::ExtractToDirectory($archivePath,$portableRoot)
-    Import-Module (Join-Path $portableRoot 'app\lib\local-ai-state.psm1') -Force
-    $paths = Initialize-LocalAIState -ProjectRoot $portableRoot
+    Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
+    $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $portablePrefix = [IO.Path]::GetFullPath($portableRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     Assert-True ([IO.Path]::GetFullPath($paths.Registry).StartsWith($portablePrefix,[StringComparison]::OrdinalIgnoreCase)) 'Registry is beside the extracted application'
     Assert-True (Test-Path -LiteralPath $paths.Staging -PathType Container) 'Engine staging is created inside the application'
     Assert-True (Test-Path -LiteralPath $paths.Engines -PathType Container) 'Engine directory is created inside the application'
 
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     Assert-Equal $registry.schemaVersion 2 'Fresh registry uses schema version 2'
     Assert-Equal $registry.preferences.defaultOutputLimit 8192 'Fresh registry has the default output limit'
     Assert-Equal $registry.preferences.defaultReasoning 'auto' 'Fresh registry has automatic reasoning by default'
-    $formattedFixture = ConvertTo-LocalAIJson -Value ([pscustomobject]@{ top = [pscustomobject]@{ inner = 1 } })
+    $formattedFixture = ConvertTo-AllamaJson -Value ([pscustomobject]@{ top = [pscustomobject]@{ inner = 1 } })
     $expectedFormattedFixture = @('{','  "top": {','    "inner": 1','  }','}') -join "`n"
     Assert-Equal $formattedFixture $expectedFormattedFixture 'JSON formatter uses stable two-space indentation in both PowerShell versions'
-    $escapedFixture = ConvertTo-LocalAIJson -Value ([pscustomobject]@{ text = 'quote " and slash \ plus } ]'; empty = @() })
+    $escapedFixture = ConvertTo-AllamaJson -Value ([pscustomobject]@{ text = 'quote " and slash \ plus } ]'; empty = @() })
     $null = $escapedFixture | ConvertFrom-Json -ErrorAction Stop
     Assert-True ($escapedFixture.Contains('  "empty": []')) 'JSON formatter keeps empty arrays compact'
     Assert-True ($escapedFixture.Contains('quote \" and slash \\ plus } ]')) 'JSON formatter preserves braces and escapes inside strings'
     [IO.File]::WriteAllText($paths.Registry,(ConvertTo-Json -InputObject $registry -Depth 100),[Text.UTF8Encoding]::new($false))
-    $null = Initialize-LocalAIState -ProjectRoot $portableRoot
+    $null = Initialize-AllamaState -ProjectRoot $portableRoot
     $normalizedRegistryJson = Get-Content -LiteralPath $paths.Registry -Encoding UTF8 -Raw
     Assert-True ($normalizedRegistryJson.Contains("`n  `"schemaVersion`": 2,")) 'Existing registry is normalized to two-space JSON formatting'
     Assert-True (-not $normalizedRegistryJson.Contains('"schemaVersion":  1')) 'Registry JSON has no spaced value alignment'
-    $nativeEcho = Invoke-LocalAIExecutable -FilePath $env:ComSpec -Arguments @('/c','echo contract')
+    $nativeEcho = Invoke-AllamaExecutable -FilePath $env:ComSpec -Arguments @('/c','echo contract')
     Assert-Equal $nativeEcho.ExitCode 0 'Native executable helper returns a successful exit code'
     Assert-True ($nativeEcho.Output -contains 'contract') 'Native executable helper captures stdout'
-    $nativeFailure = Invoke-LocalAIExecutable -FilePath $env:ComSpec -Arguments @('/c','exit 7')
+    $nativeFailure = Invoke-AllamaExecutable -FilePath $env:ComSpec -Arguments @('/c','exit 7')
     Assert-Equal $nativeFailure.ExitCode 7 'Native executable helper preserves a failure exit code'
-    Assert-Throws { Assert-LocalAIRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
-    $previousSchema = ConvertFrom-Json (ConvertTo-LocalAIJson -Value $registry)
+    Assert-Throws { Assert-AllamaRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
+    $previousSchema = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
     $previousSchema.schemaVersion = 1
-    Assert-Throws { Assert-LocalAIRegistry -Registry $previousSchema } 'Previous schema version is rejected without migration'
+    Assert-Throws { Assert-AllamaRegistry -Registry $previousSchema } 'Previous schema version is rejected without migration'
     $badSelection = ConvertFrom-Json (ConvertTo-Json $registry -Depth 100)
     $badSelection.engineBuilds.selectedVariantId = 'win-x64-cpu'
-    Assert-Throws { Assert-LocalAIRegistry -Registry $badSelection } 'A selected but uninstalled engine is rejected'
+    Assert-Throws { Assert-AllamaRegistry -Registry $badSelection } 'A selected but uninstalled engine is rejected'
 
-    Import-Module (Join-Path $portableRoot 'app\lib\local-ai-engine-catalog.psm1') -Force
-    $engineModule = Get-Module local-ai-engine-catalog
+    Import-Module (Join-Path $portableRoot 'app\lib\allama-engine-catalog.psm1') -Force
+    $engineModule = Get-Module allama-engine-catalog
     $stableReleaseFixture = [pscustomobject]@{
         tag_name = 'v9.8.7'; prerelease = $false; draft = $false
         assets = @([pscustomobject]@{ name = 'nightly-tag.txt'; digest = ('sha256:' + ('a' * 64)); browser_download_url = 'https://fixture.invalid/nightly-tag.txt'; size = 6 })
@@ -163,11 +163,11 @@ try {
     Assert-Throws { Get-GGUFSegmentSet -SourcePath (Join-Path $fixtureRoot 'gap-00001-of-00003.gguf') } 'Incomplete split GGUF set is rejected'
 
     $registry.connectors.opencode.enabled = $false
-    Write-LocalAIRegistry -Paths $paths -Registry $registry
+    Write-AllamaRegistry -Paths $paths -Registry $registry
     $modelPath = Join-Path $fixtureRoot 'single-model.gguf'
     [IO.File]::WriteAllBytes($modelPath,[byte[]](0x47,0x47,0x55,0x46,0x01,0x02))
     & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $modelPath -Family 'Contract' -ParameterCount '7B' -Quantization 'Q4_K_M'
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.family -ceq 'Contract' }) | Select-Object -First 1
     Assert-True ($null -ne $model) 'Registration stores a model profile'
     Assert-Equal $model.id 'contract-7b-q4_k_m' 'New model ID is readable and based on model details'
@@ -179,14 +179,14 @@ try {
     Assert-True $model.serverOptions.fit 'Automatic fit is enabled by default'
     Assert-True (-not $model.serverOptions.metrics) 'Metrics are opt-in by default'
     Assert-Equal $model.serverOptions.parallel 1 'Parallel slots default to one'
-    $profileWithoutOptions = ConvertFrom-Json (ConvertTo-LocalAIJson -Value $registry)
+    $profileWithoutOptions = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
     $missingOptionsModelPath = [IO.Path]::GetFullPath((Join-Path $testRoot 'missing-options.gguf'))
     $profileWithoutOptions.models = @([pscustomobject]@{
         id = 'broken-model'; displayName = 'Broken'; apiAlias = 'broken'; port = 9932; reasoning = 'auto'
         primaryPath = $missingOptionsModelPath; files = @($missingOptionsModelPath); outputLimit = 8192
     })
-    Assert-Throws { Assert-LocalAIRegistry -Registry $profileWithoutOptions } 'Profiles without required serverOptions are rejected instead of migrated'
-    $cpuArgs = @(New-LocalAIServerArguments -Model $model -Backend 'cpu')
+    Assert-Throws { Assert-AllamaRegistry -Registry $profileWithoutOptions } 'Profiles without required serverOptions are rejected instead of migrated'
+    $cpuArgs = @(New-AllamaServerArguments -Model $model -Backend 'cpu')
     Assert-Equal $cpuArgs[($cpuArgs.IndexOf('--n-gpu-layers') + 1)] '0' 'Auto GPU layers resolve to zero on CPU'
     Assert-True ($cpuArgs -contains 'on') 'Default server arguments enable automatic fit'
     Assert-True ($cpuArgs -contains '--kv-offload') 'Default server arguments include enabled KV offload'
@@ -199,9 +199,9 @@ try {
     & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting CacheTypeK -Value q4_0
     & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting FlashAttention -Value off
     & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Parallel -Value 2
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
-    $customArgs = @(New-LocalAIServerArguments -Model $model -Backend 'cpu')
+    $customArgs = @(New-AllamaServerArguments -Model $model -Backend 'cpu')
     Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--fit') + 1)] 'off' 'Disabled fit is explicitly passed to the server'
     Assert-True ($customArgs -contains '--no-kv-offload') 'Disabled KV offload is explicitly passed to the server'
     Assert-True ($customArgs -contains '--metrics') 'Metrics can be enabled in the profile'
@@ -209,12 +209,12 @@ try {
     Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--cache-type-k') + 1)] 'q4_0' 'Custom K cache type is passed to the server'
     Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--flash-attn') + 1)] 'off' 'Custom flash attention mode is passed to the server'
     Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--parallel') + 1)] '2' 'Custom parallel slot count is passed to the server'
-    Assert-Throws { New-LocalAIServerArguments -Model $model -Backend 'cpu' | Out-Null; $model.serverOptions.gpuLayers = 'all'; New-LocalAIServerArguments -Model $model -Backend 'cpu' | Out-Null } 'GPU-only layer settings are rejected for CPU builds'
+    Assert-Throws { New-AllamaServerArguments -Model $model -Backend 'cpu' | Out-Null; $model.serverOptions.gpuLayers = 'all'; New-AllamaServerArguments -Model $model -Backend 'cpu' | Out-Null } 'GPU-only layer settings are rejected for CPU builds'
     Assert-True (Test-Path -LiteralPath $modelPath) 'Registration leaves the source model in place'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'models'))) 'Registration does not create an app-local models directory'
 
     & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath (Join-Path $fixtureRoot 'split-00002-of-00002.gguf') -Family 'Split' -ParameterCount '3B' -Quantization 'Q5_K_M'
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $splitModel = @($registry.models | Where-Object { $_.family -ceq 'Split' }) | Select-Object -First 1
     Assert-Equal $splitModel.files.Count 2 'Registration stores every split GGUF segment'
     Assert-Equal ([IO.Path]::GetFileName($splitModel.primaryPath)) 'split-00001-of-00002.gguf' 'Registration uses the first split segment as primary'
@@ -223,19 +223,19 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $fixtureRoot 'split-00002-of-00002.gguf')) 'Removing a profile keeps every GGUF segment on disk'
 
     & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -DisplayName 'Contract renamed' -OutputLimit 4096 -Reasoning off
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     Assert-Equal $model.displayName 'Contract renamed' 'Model display name update is saved'
     Assert-Equal $model.outputLimit 4096 'Model output limit update is saved'
     Assert-Equal $model.reasoning 'off' 'Model reasoning update is saved'
     & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -ApiAlias 'contract-local' -Port 9942
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     Assert-Equal $model.apiAlias 'contract-local' 'API alias can be configured'
     Assert-Equal $model.port 9942 'Server port can be configured'
     $registeredCount = $registry.models.Count
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
-    $afterRejectedUpdate = Read-LocalAIRegistry -Paths $paths
+    $afterRejectedUpdate = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedUpdate.models).Count) $registeredCount 'Rejected model path update leaves the registry unchanged'
 
     $configPath = Join-Path $testRoot 'OpenCode config with spaces\opencode.json'
@@ -255,10 +255,10 @@ try {
             remote = [pscustomobject]@{ models = [pscustomobject]@{ 'same-alias' = [pscustomobject]@{ modelID = $model.apiAlias; limit = [pscustomobject]@{ context = 777 } } } }
         }
     }
-    Write-LocalAIJsonAtomic -Path $configPath -Value $config
+    Write-AllamaJsonAtomic -Path $configPath -Value $config
     $registry.connectors.opencode.enabled = $true
     $registry.connectors.opencode.managedModelIds = @('old-managed')
-    Write-LocalAIRegistry -Paths $paths -Registry $registry
+    Write-AllamaRegistry -Paths $paths -Registry $registry
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
     Assert-True ($null -eq $config.providers.localai.models.PSObject.Properties['old-managed']) 'Stale owned OpenCode entry is removed'
@@ -282,9 +282,9 @@ try {
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 2048 'Runtime output limit updates the matching model'
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 2 'Context update backs up external config inside portable data'
 
-    $registry = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-AllamaRegistry -Paths $paths
     $registry.models = @()
-    Write-LocalAIRegistry -Paths $paths -Registry $registry
+    Write-AllamaRegistry -Paths $paths -Registry $registry
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
     Assert-True ($null -eq $config.providers.local.models.PSObject.Properties[$model.id]) 'Removed profile is removed from OpenCode'
@@ -296,11 +296,11 @@ try {
     Assert-Equal $config.providers.local.name 'Local' 'An empty OpenCode config is restored to the launcher default structure'
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 4 'An invalid OpenCode config is backed up before recovery'
 
-    $registeredCount = @(Read-LocalAIRegistry -Paths $paths).models.Count
+    $registeredCount = @(Read-AllamaRegistry -Paths $paths).models.Count
     $badModelPath = Join-Path $fixtureRoot 'not-gguf.gguf'
     [IO.File]::WriteAllBytes($badModelPath,[byte[]](0x00,0x01,0x02,0x03))
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $badModelPath -Family 'Bad' -ParameterCount '1B' -Quantization 'Q4' } 'Invalid GGUF header is rejected'
-    $afterRejectedRegistration = Read-LocalAIRegistry -Paths $paths
+    $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'
 
     Write-Host 'PASS: syntax, JSON, fresh state, schema rejection, GGUF paths/splits, model actions, OpenCode ownership and backups, flat ZIP, and checksum.' -ForegroundColor Green

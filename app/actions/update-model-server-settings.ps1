@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [Parameter(Mandatory = $true)][ValidateSet('GpuLayers','KvOffload','CacheTypeK','CacheTypeV','Fit','FitTarget','FitContext','Parallel','Jinja','FlashAttention','Metrics')][string]$Setting,
     [Parameter(Mandatory = $true)][string]$Value,
@@ -6,12 +6,12 @@
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
 if (-not $Model) { throw "Модель $ModelId не зарегистрирована." }
-$Options = Get-LocalAIServerOptions -Model $Model
+$Options = Get-AllamaServerOptions -Model $Model
 
 switch ($Setting) {
     'GpuLayers' {
@@ -40,6 +40,6 @@ switch ($Setting) {
 }
 
 $Model.serverOptions = $Options
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host ''
 Write-Host "  [ok] Параметр сервера обновлён: $Setting = $Value." -ForegroundColor Green

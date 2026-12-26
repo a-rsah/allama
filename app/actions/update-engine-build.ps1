@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$VariantId,
     [switch]$All,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -7,8 +7,8 @@
 $ErrorActionPreference = 'Stop'
 if (-not $All -and -not $VariantId) { throw 'Укажи VariantId или выбери обновление всех установленных сборок.' }
 & (Join-Path $PSScriptRoot 'refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $targets = if ($All) { @($Registry.engineBuilds.installed | ForEach-Object { [string]$_.variantId }) } else { @($VariantId) }
 if ($targets.Count -eq 0) { Write-Host '  [!] Установленных сборок для обновления нет.' -ForegroundColor Yellow; return }
 

@@ -1,13 +1,13 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$VariantId,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-engine-catalog.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-engine-catalog.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $Variant = @($Registry.engineCatalog.variants | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
 if (-not $Variant) { throw "Сборка $VariantId отсутствует в каталоге. Сначала обнови каталог вариантов." }
 if (-not $Variant.installable) { throw "Сборка недоступна: $($Variant.unavailableReason)" }
@@ -39,11 +39,11 @@ try {
     }
     Write-Host '  [..] Распаковываю и проверяю llama-server.exe.' -ForegroundColor Cyan
     foreach ($asset in @($Variant.assets)) {
-        Expand-LocalAIArchive -ArchivePath (Join-Path $downloadRoot $asset.name) -DestinationDirectory $payloadRoot
+        Expand-AllamaArchive -ArchivePath (Join-Path $downloadRoot $asset.name) -DestinationDirectory $payloadRoot
     }
     $server = Join-Path $payloadRoot 'llama-server.exe'
     if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "В архиве $VariantId не найден llama-server.exe в корне." }
-    $versionCheck = Invoke-LocalAIExecutable -FilePath $server -Arguments @('--version')
+    $versionCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--version')
     if ($versionCheck.ExitCode -ne 0) { throw "Не удалось проверить llama-server.exe для ${VariantId}: $($versionCheck.Output -join ' ')" }
 
     $oldBuild = @($Registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
@@ -72,7 +72,7 @@ try {
             installedAt = (Get-Date).ToString('o')
             assets = @($Variant.assets | ForEach-Object { [pscustomobject]@{ name = $_.name; sha256 = $_.sha256; size = $_.size } })
         })
-        Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+        Write-AllamaRegistry -Paths $Paths -Registry $Registry
     } catch {
         if ($installedNewBuild -and (Test-Path -LiteralPath $destination)) { Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue }
         if ($backupPath -and (Test-Path -LiteralPath $backupPath)) { Move-Item -LiteralPath $backupPath -Destination $destination -Force }

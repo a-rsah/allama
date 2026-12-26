@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$DisplayName,
@@ -10,9 +10,9 @@
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
 if (-not $Model) { throw "Модель $ModelId не зарегистрирована." }
 
@@ -43,7 +43,7 @@ if ($PSBoundParameters.ContainsKey('Port')) {
     if (@($Registry.models | Where-Object { $_.id -cne $Model.id -and [int]$_.port -eq $Port }).Count -gt 0) { throw "Порт $Port уже назначен другой модели." }
     $Model.port = [int]$Port
 }
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
 Write-Host "  [ok] Профиль обновлён: $($Model.displayName)." -ForegroundColor Green

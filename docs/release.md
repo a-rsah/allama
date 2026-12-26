@@ -6,9 +6,9 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\new-portable-release.ps1
 ```
 
-Для версионного артефакта укажи отдельный путь, например `-OutputPath .\release\LocalAI-Launcher-v0.2.5.zip`. Скрипт рядом создаст `.sha256`; не перезаписывай уже опубликованный архив.
+Для версионного артефакта укажи отдельный путь, например `-OutputPath .\release\Allama-v0.2.5.zip`. Скрипт рядом создаст `.sha256`; не перезаписывай уже опубликованный архив.
 
-Скрипт собирает `release/LocalAI-Launcher.zip` и SHA-256 sidecar. Явный manifest включает только launcher, `app/`, `connectors/` и файлы запуска. После распаковки `start.cmd`, `app/` и `connectors/` лежат сразу в выбранном каталоге; ZIP не содержит дополнительной папки-обёртки.
+Скрипт собирает `release/Allama.zip` и SHA-256 sidecar. Явный manifest включает только launcher, `app/`, `connectors/` и файлы запуска. После распаковки `start.cmd`, `app/` и `connectors/` лежат сразу в выбранном каталоге; ZIP не содержит дополнительной папки-обёртки.
 
 Не включаются `README.md`, `docs/`, `tests/`, `.git/`, `data/`, `engines/` и локальные GGUF. `data/` и `engines/` создаются или наполняются уже в каталоге пользователя. Скрипт не перезаписывает существующий output ZIP.
 

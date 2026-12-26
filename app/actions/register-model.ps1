@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$SourcePath,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$Family,
@@ -8,8 +8,8 @@
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 if (-not $SourcePath) {
     try {
         Add-Type -AssemblyName System.Windows.Forms
@@ -64,7 +64,7 @@ $Quantization = $Quantization.Trim().ToUpperInvariant()
 if ($ParameterCount -notmatch '^[\p{L}\p{N}][\p{L}\p{N}._+-]{0,23}$') { throw 'Некорректное количество параметров модели.' }
 if ($Quantization -notmatch '^[\p{L}\p{N}][\p{L}\p{N}._+-]{0,31}$') { throw 'Некорректное обозначение квантования.' }
 
-$Registry = Read-LocalAIRegistry -Paths $Paths
+$Registry = Read-AllamaRegistry -Paths $Paths
 $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
 try { $identityHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($primaryPath))).Replace('-','').Substring(0,8).ToLowerInvariant() }
 finally { $hashAlgorithm.Dispose() }
@@ -109,10 +109,10 @@ $entry = [pscustomobject]@{
     outputLimit = if ($existing) { [int]$existing.outputLimit } else { [int]$Registry.preferences.defaultOutputLimit }
     reasoning = if ($existing) { [string]$existing.reasoning } else { [string]$Registry.preferences.defaultReasoning }
     modalities = if ($existing) { @($existing.modalities) } else { @('text') }
-    serverOptions = if ($existing) { Get-LocalAIServerOptions -Model $existing } else { New-LocalAIServerOptions }
+    serverOptions = if ($existing) { Get-AllamaServerOptions -Model $existing } else { New-AllamaServerOptions }
 }
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and (-not $existing -or $_.id -cne $existing.id) }) + @($entry)
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
 Write-Host "  [ok] Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green

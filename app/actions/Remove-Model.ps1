@@ -1,13 +1,13 @@
-﻿param(
+param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$ModelId,
     [switch]$Confirm
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $ProjectRoot 'app\lib\local-ai-state.psm1') -Force
-$Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
-$Registry = Read-LocalAIRegistry -Paths $Paths
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+$Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$Registry = Read-AllamaRegistry -Paths $Paths
 if ($ModelId) {
     $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
 } else {
@@ -34,6 +34,6 @@ if (-not $Confirm) {
     if ($answer -notmatch '^(?i)y$') { Write-Host '  [..] Удаление отменено.' -ForegroundColor DarkGray; return }
 }
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $Model.id })
-Write-LocalAIRegistry -Paths $Paths -Registry $Registry
+Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host "  [ok] Профиль удалён: $($Model.displayName). GGUF-файлы не изменены." -ForegroundColor Green

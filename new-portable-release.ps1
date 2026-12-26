@@ -1,6 +1,6 @@
-﻿param(
+param(
     [string]$ProjectRoot = (Resolve-Path $PSScriptRoot).Path,
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'release\LocalAI-Launcher.zip')
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'release\Allama.zip')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $ReleaseFiles = @(
     'start.cmd',
-    'app/start-local-ai.ps1',
+    'app/start-allama.ps1',
     'app/actions/register-model.ps1',
     'app/actions/remove-model.ps1',
     'app/actions/start-model.ps1',
@@ -19,8 +19,8 @@ $ReleaseFiles = @(
     'app/actions/update-engine-build.ps1',
     'app/actions/select-engine-build.ps1',
     'app/actions/sync-connectors.ps1',
-    'app/lib/local-ai-state.psm1',
-    'app/lib/local-ai-engine-catalog.psm1',
+    'app/lib/allama-state.psm1',
+    'app/lib/allama-engine-catalog.psm1',
     'connectors/opencode/connector.json',
     'connectors/opencode/sync-opencode.ps1',
     'connectors/opencode/sync-opencode-context.ps1',
@@ -38,9 +38,9 @@ if (-not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
 $checksumPath = "$OutputPath.sha256"
 if ((Test-Path -LiteralPath $OutputPath) -or (Test-Path -LiteralPath $checksumPath)) { throw "Release archive or checksum already exists; choose a new output path: $OutputPath" }
 
-$stageRoot = Join-Path ([IO.Path]::GetTempPath()) ("local-ai-release-stage-" + [guid]::NewGuid().ToString('N'))
+$stageRoot = Join-Path ([IO.Path]::GetTempPath()) ("allama-release-stage-" + [guid]::NewGuid().ToString('N'))
 $portableRoot = Join-Path $stageRoot 'payload'
-$stagedArchive = Join-Path $stageRoot 'LocalAI-Launcher.zip'
+$stagedArchive = Join-Path $stageRoot 'Allama.zip'
 New-Item -ItemType Directory -Path $portableRoot -Force | Out-Null
 try {
     foreach ($relativePath in $ReleaseFiles) {
