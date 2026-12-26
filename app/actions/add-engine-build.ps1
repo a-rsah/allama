@@ -39,7 +39,7 @@ try {
     }
     Write-Host '  [..] Распаковываю и проверяю llama-server.exe.' -ForegroundColor Cyan
     foreach ($asset in @($Variant.assets)) {
-        Expand-Archive -LiteralPath (Join-Path $downloadRoot $asset.name) -DestinationPath $payloadRoot -Force
+        Expand-LocalAIArchive -ArchivePath (Join-Path $downloadRoot $asset.name) -DestinationDirectory $payloadRoot
     }
     $server = Join-Path $payloadRoot 'llama-server.exe'
     if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "В архиве $VariantId не найден llama-server.exe в корне." }

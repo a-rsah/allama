@@ -23,7 +23,7 @@
 
 Каталог начинается с GitHub `releases/latest`, принимает последний stable version-tag и читает его asset `nightly-tag.txt`. По полученному build tag запрашиваются binary assets. Список вариантов формируется из Windows x64 имён и не закреплён в коде. Runtime-companion assets связываются с вариантом.
 
-Установка скачивает assets в app-local staging, сверяет опубликованные SHA-256 digest, распаковывает, проверяет `llama-server.exe --version`, затем обновляет variant directory и реестр. Для одного variant ID поддерживаются активный build и максимум один предыдущий backup. Сборку нельзя заменить, пока её сервер работает.
+Установка скачивает assets в app-local staging, сверяет опубликованные SHA-256 digest, распаковывает с inline-прогрессом, проверяет `llama-server.exe --version`, затем обновляет variant directory и реестр. Для одного variant ID поддерживаются активный build и максимум один предыдущий backup. Сборку нельзя заменить, пока её сервер работает.
 
 ## Модельный lifecycle
 

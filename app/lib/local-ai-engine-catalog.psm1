@@ -1,4 +1,4 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 
 function Get-GitHubRelease {
     param([Parameter(Mandatory = $true)][string]$Uri)
@@ -139,6 +139,92 @@ function Write-LocalAIInlineDownloadProgress {
     } catch { }
 }
 
+function Expand-LocalAIArchive {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ArchivePath,
+        [Parameter(Mandatory = $true)][string]$DestinationDirectory
+    )
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    $archiveName = [IO.Path]::GetFileName($ArchivePath)
+    $destinationRoot = [IO.Path]::GetFullPath($DestinationDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $totalBytes = [long]0
+    foreach ($entry in $archive.Entries) { $totalBytes += [long]$entry.Length }
+    $extractedBytes = [long]0
+    try {
+        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted 0 -Total $totalBytes
+        $lastProgressAt = Get-Date
+        $lastPercent = -1
+        $buffer = New-Object byte[] 65536
+        foreach ($entry in $archive.Entries) {
+            $relativePath = $entry.FullName.Replace('/',[IO.Path]::DirectorySeparatorChar).Replace('\',[IO.Path]::DirectorySeparatorChar)
+            if (-not $relativePath) { continue }
+            $targetPath = [IO.Path]::GetFullPath((Join-Path $DestinationDirectory $relativePath))
+            if (-not $targetPath.StartsWith($destinationRoot,[StringComparison]::OrdinalIgnoreCase)) {
+                throw "Archive entry escapes the extraction directory: $($entry.FullName)"
+            }
+            if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\')) {
+                New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+                continue
+            }
+            $parentPath = Split-Path -Parent $targetPath
+            if (-not (Test-Path -LiteralPath $parentPath -PathType Container)) { New-Item -ItemType Directory -Path $parentPath -Force | Out-Null }
+            $inputStream = $null
+            $outputStream = $null
+            try {
+                $inputStream = $entry.Open()
+                $outputStream = [IO.File]::Open($targetPath,[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                    $outputStream.Write($buffer,0,$read)
+                    $extractedBytes += $read
+                    $now = Get-Date
+                    $percent = if ($totalBytes -gt 0) { [int][Math]::Floor(100 * $extractedBytes / $totalBytes) } else { -1 }
+                    if ($percent -ne $lastPercent -or ($now - $lastProgressAt).TotalMilliseconds -ge 250) {
+                        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
+                        $lastProgressAt = $now
+                        $lastPercent = $percent
+                    }
+                }
+            } finally {
+                if ($outputStream) { $outputStream.Dispose() }
+                if ($inputStream) { $inputStream.Dispose() }
+            }
+        }
+        Write-LocalAIInlineExtractProgress -Name $archiveName -Extracted $extractedBytes -Total $totalBytes
+        try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
+    } catch {
+        try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
+        throw
+    } finally { $archive.Dispose() }
+}
+
+function Write-LocalAIInlineExtractProgress {
+    param([string]$Name,[long]$Extracted,[long]$Total)
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $width = [Math]::Max(48,[Console]::WindowWidth - 1)
+        $byteText = Format-LocalAIByteCount -Bytes $Extracted
+        $percentText = if ($Total -gt 0) { '{0,3}%' -f [Math]::Min(100,[Math]::Floor(100 * $Extracted / $Total)) } else { '     ' }
+        $visibleName = [string]$Name
+        if ($visibleName.Length -gt 26) { $visibleName = $visibleName.Substring(0,11) + '...' + $visibleName.Substring($visibleName.Length - 12) }
+        $prefix = "  > Распаковка $visibleName "
+        $suffix = " $percentText  $byteText"
+        $barWidth = [Math]::Max(8,[Math]::Min(22,$width - $prefix.Length - $suffix.Length - 4))
+        if ($Total -gt 0) { $filled = [int][Math]::Floor($barWidth * [Math]::Min(1.0,($Extracted / [double]$Total))) }
+        else { $filled = [int](($Extracted / 65536) % $barWidth) }
+        $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
+        $line = "$prefix[$bar]$suffix"
+        if ($line.Length -ge $width) { $line = $line.Substring(0,$width - 1) }
+        $previousColor = [Console]::ForegroundColor
+        try {
+            [Console]::ForegroundColor = [ConsoleColor]::Cyan
+            [Console]::Write("`r" + $line.PadRight($width))
+        } finally { [Console]::ForegroundColor = $previousColor }
+    } catch { }
+}
+
 function Save-VerifiedAsset {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Asset,[Parameter(Mandatory = $true)][string]$DestinationDirectory)
@@ -199,4 +285,4 @@ function Save-VerifiedAsset {
     }
 }
 
-Export-ModuleMember -Function Get-LLamaLatestCatalog,Save-VerifiedAsset
+Export-ModuleMember -Function Get-LLamaLatestCatalog,Save-VerifiedAsset,Expand-LocalAIArchive
