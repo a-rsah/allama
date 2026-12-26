@@ -36,11 +36,21 @@ $withoutQuant = if ($quantMatch.Success) { $baseName.Substring(0,$quantMatch.Ind
 $parameterMatch = [regex]::Match($withoutQuant,'(?i)(\d+(?:\.\d+)?[BM])')
 $parameterDefault = if ($parameterMatch.Success) { $parameterMatch.Value.ToUpperInvariant() } else { '' }
 $familyDefault = if ($parameterMatch.Success) { $withoutQuant.Substring(0,$parameterMatch.Index).TrimEnd('-','_',' ') } else { $withoutQuant }
-if (-not $Family) { $Family = Read-Host "Имя модели [$familyDefault]" }
+function Read-ModelField {
+    param([Parameter(Mandatory = $true)][string]$Label,[string]$DefaultValue)
+    if ($DefaultValue) { return Read-Host "  > $Label (Enter = $DefaultValue)" }
+    return Read-Host "  > $Label (значение не распознано, введи вручную)"
+}
+if (-not $Family) {
+    Write-Host ''
+    Write-Host '  Параметры ниже распознаны по имени файла.' -ForegroundColor Gray
+    Write-Host '  Нажми Enter, чтобы принять значение, или введи своё.' -ForegroundColor DarkGray
+    $Family = Read-ModelField -Label 'Семейство' -DefaultValue $familyDefault
+}
 if (-not $Family) { $Family = $familyDefault }
-if (-not $ParameterCount) { $ParameterCount = Read-Host "Параметры [$parameterDefault]" }
+if (-not $ParameterCount) { $ParameterCount = Read-ModelField -Label 'Параметры' -DefaultValue $parameterDefault }
 if (-not $ParameterCount) { $ParameterCount = $parameterDefault }
-if (-not $Quantization) { $Quantization = Read-Host "Квантование [$quantDefault]" }
+if (-not $Quantization) { $Quantization = Read-ModelField -Label 'Квантование' -DefaultValue $quantDefault }
 if (-not $Quantization) { $Quantization = $quantDefault }
 if (-not $Family -or -not $ParameterCount -or -not $Quantization) { throw 'Укажи имя, количество параметров и квантование модели.' }
 $Family = $Family.Trim()

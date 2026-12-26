@@ -10,14 +10,52 @@ function Get-RegisteredModels {
     return @($registry.models | Sort-Object displayName)
 }
 
+function Write-UiSection {
+    param([Parameter(Mandatory = $true)][string]$Title)
+    Write-Host ''
+    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    Write-Host $Title.ToUpperInvariant() -ForegroundColor Cyan
+    Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
+}
+
+function Write-UiMenuItem {
+    param(
+        [Parameter(Mandatory = $true)][string]$Key,
+        [Parameter(Mandatory = $true)][string]$Label,
+        [string]$Hint,
+        [switch]$Muted
+    )
+    $labelColor = if ($Muted) { 'Gray' } else { 'White' }
+    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    Write-Host ("[{0}] " -f $Key) -NoNewline -ForegroundColor $(if ($Muted) { 'DarkGray' } else { 'Yellow' })
+    Write-Host $Label -NoNewline -ForegroundColor $labelColor
+    if ($Hint) { Write-Host ("  $Hint") -ForegroundColor DarkGray }
+    else { Write-Host '' }
+}
+
+function Read-UiChoice {
+    param([string]$Prompt = 'Выбери пункт (Enter — назад)')
+    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    return Read-Host $Prompt
+}
+
 function Read-ModelSelection {
     $models = @(Get-RegisteredModels)
-    if ($models.Count -eq 0) { Write-Host 'Список моделей пуст. Сначала добавь GGUF с диска.' -ForegroundColor Yellow; return $null }
-    for ($i = 0; $i -lt $models.Count; $i++) {
-        $status = if (@($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count -eq 0) { '' } else { ' · путь недоступен' }
-        Write-Host ('  {0,2}. {1}{2}' -f ($i + 1),$models[$i].displayName,$status) -ForegroundColor $(if ($status) { 'Yellow' } else { 'White' })
+    if ($models.Count -eq 0) {
+        Write-Host ''
+        Write-UiSection 'Модели'
+        Write-Host '  [!] Моделей пока нет.' -ForegroundColor Yellow
+        Write-Host '      Выбери [1], чтобы добавить существующий GGUF с диска.' -ForegroundColor Gray
+        return $null
     }
-    $answer = Read-Host 'Номер модели (Enter — отмена)'
+    for ($i = 0; $i -lt $models.Count; $i++) {
+        $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
+        Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+        Write-Host $models[$i].displayName -NoNewline -ForegroundColor White
+        $state = if ($missingFiles -eq 0) { '[доступна]' } else { '[файл не найден]' }
+        Write-Host ("  $state") -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
+    }
+    $answer = Read-UiChoice 'Номер модели (Enter — назад)'
     if (-not $answer) { return $null }
     $number = 0
     if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $models.Count) { throw 'Такой модели в списке нет.' }
@@ -27,14 +65,32 @@ function Read-ModelSelection {
 function Show-Overview {
     $registry = Get-Registry
     Clear-Host
-    Write-Host '  LOCAL AI LAUNCHER' -ForegroundColor Cyan
+    Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
+    Write-Host '  | LOCAL AI LAUNCHER                                        |' -ForegroundColor Cyan
+    Write-Host '  | GGUF  /  llama.cpp  /  OpenCode                          |' -ForegroundColor Gray
+    Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
     Write-Host ''
-    Write-Host '  Модели: ' -NoNewline -ForegroundColor Gray
-    Write-Host $registry.models.Count -NoNewline -ForegroundColor White
-    Write-Host '    Сборка: ' -NoNewline -ForegroundColor Gray
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-    Write-Host $(if ($selected) { $selected.displayName } else { 'не выбрана' }) -ForegroundColor $(if ($selected) { 'Green' } else { 'Yellow' })
-    Write-Host ''
+    if ($selected) { Write-UiStatus -State 'ok' -Text ("Движок: {0}" -f $selected.displayName) }
+    else { Write-UiStatus -State 'warn' -Text 'Движок: не выбран' }
+    Write-UiStatus -State 'info' -Text ("Модели: {0} зарегистрировано" -f $registry.models.Count)
+    $connector = $registry.connectors.PSObject.Properties['opencode'].Value
+    if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
+    elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
+    elseif ($connector.status -ceq 'needs-sync') { Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация' }
+    else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
+}
+
+function Write-UiStatus {
+    param([string]$State,[string]$Text)
+    $marker = switch ($State) {
+        'ok' { '[ok]'; 'Green' }
+        'warn' { '[!]'; 'Yellow' }
+        'off' { '[off]'; 'DarkGray' }
+        default { '[..]'; 'Cyan' }
+    }
+    Write-Host ("  {0} " -f $marker[0]) -NoNewline -ForegroundColor $marker[1]
+    Write-Host $Text -ForegroundColor Gray
 }
 
 function Get-EngineState {
@@ -51,11 +107,14 @@ function Read-EngineVariant {
     for ($i = 0; $i -lt $Variants.Count; $i++) {
         $variant = $Variants[$i]
         $installed = @((Get-Registry).engineBuilds.installed | Where-Object { $_.variantId -ceq $variant.variantId }) | Select-Object -First 1
-        $label = if ($installed) { " · установлен $($installed.stableTag)" } else { '' }
-        if (-not $variant.installable) { $label += " · недоступен: $($variant.unavailableReason)" }
-        Write-Host ('  {0,2}. {1}{2}' -f ($i + 1),$variant.displayName,$label)
+        Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+        Write-Host $variant.displayName -NoNewline -ForegroundColor White
+        if ($installed) { Write-Host ("  [установлена $($installed.stableTag)]") -ForegroundColor Green }
+        elseif (-not $variant.installable) { Write-Host '  [недоступна]' -ForegroundColor Red }
+        else { Write-Host '  [доступна]' -ForegroundColor Gray }
+        if (-not $variant.installable) { Write-Host ("      Причина: $($variant.unavailableReason)") -ForegroundColor DarkGray }
     }
-    $answer = Read-Host $Prompt
+    $answer = Read-UiChoice $Prompt
     if (-not $answer) { return $null }
     $number = 0
     if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $Variants.Count) { throw 'Такого варианта нет.' }
@@ -66,33 +125,36 @@ function Show-EngineManager {
     while ($true) {
         $registry = Get-EngineState
         Clear-Host
-        Write-Host '  СБОРКИ LLAMA.CPP' -ForegroundColor DarkGray
+        Write-Host '  +-- СБОРКИ ДВИЖКА ----------------------------------------+' -ForegroundColor DarkCyan
         if ($registry.engineCatalog.stableTag) {
-            Write-Host "  Последний стабильный релиз: $($registry.engineCatalog.stableTag) · binary build $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
-        } else { Write-Host '  Каталог пока не загружен.' -ForegroundColor Yellow }
-        if ($registry.engineCatalog.checkedAt) { Write-Host "  Проверено: $($registry.engineCatalog.checkedAt)" -ForegroundColor DarkGray }
+            Write-Host "  Стабильный релиз : $($registry.engineCatalog.stableTag)" -ForegroundColor Gray
+            Write-Host "  Бинарная сборка  : $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
+        } else { Write-Host '  [!] Каталог ещё не загружен.' -ForegroundColor Yellow }
+        if ($registry.engineCatalog.checkedAt) { Write-Host "  Обновлён         : $($registry.engineCatalog.checkedAt)" -ForegroundColor DarkGray }
         Write-Host ''
         $installed = @($registry.engineBuilds.installed)
-        if ($installed.Count -eq 0) { Write-Host '  Установленных сборок пока нет.' -ForegroundColor Yellow }
+        if ($installed.Count -eq 0) { Write-Host '  [!] Установленных сборок пока нет.' -ForegroundColor Yellow }
         else {
             foreach ($build in $installed) {
-                $marker = if ($build.variantId -ceq $registry.engineBuilds.selectedVariantId) { ' · выбрана' } else { '' }
-                Write-Host "  $($build.displayName) · $($build.stableTag)$marker" -ForegroundColor White
+                $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
+                $marker = if ($isSelected) { '[выбрана]' } else { '[установлена]' }
+                Write-Host ("  {0,-12} " -f $marker) -NoNewline -ForegroundColor $(if ($isSelected) { 'Green' } else { 'DarkGray' })
+                Write-Host "$($build.displayName)  $($build.stableTag)" -ForegroundColor White
             }
         }
-        Write-Host ''
-        Write-Host '   1  Обновить список вариантов' -ForegroundColor White
-        Write-Host '   2  Добавить или обновить сборку' -ForegroundColor White
-        Write-Host '   3  Обновить все установленные сборки' -ForegroundColor White
-        Write-Host '   4  Выбрать установленную сборку' -ForegroundColor White
-        Write-Host '   5  Показать устройства выбранной сборки' -ForegroundColor White
-        Write-Host '   0  Назад' -ForegroundColor Gray
-        $choice = Read-Host '  Выбор'
+        Write-UiSection 'Действия'
+        Write-UiMenuItem '1' 'Обновить каталог релизов'
+        Write-UiMenuItem '2' 'Установить или обновить сборку'
+        Write-UiMenuItem '3' 'Обновить все установленные сборки'
+        Write-UiMenuItem '4' 'Выбрать установленную сборку'
+        Write-UiMenuItem '5' 'Показать устройства для выбранной сборки'
+        Write-UiMenuItem '0' 'Назад' -Muted
+        $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot }
             '2' {
                 $variants = @($registry.engineCatalog.variants)
-                if ($variants.Count -eq 0) { Write-Host 'Сначала обнови список вариантов.' -ForegroundColor Yellow; continue }
+                if ($variants.Count -eq 0) { Write-Host 'Сначала обнови каталог релизов.' -ForegroundColor Yellow; continue }
                 $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — отмена)'
                 if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
             }
@@ -100,8 +162,12 @@ function Show-EngineManager {
             '4' {
                 $installed = @($registry.engineBuilds.installed)
                 if ($installed.Count -eq 0) { Write-Host 'Сначала установи сборку.' -ForegroundColor Yellow; continue }
-                for ($i = 0; $i -lt $installed.Count; $i++) { Write-Host ('  {0,2}. {1} · {2}' -f ($i + 1),$installed[$i].displayName,$installed[$i].stableTag) }
-                $answer = Read-Host 'Номер сборки (Enter — отмена)'
+                for ($i = 0; $i -lt $installed.Count; $i++) {
+                    Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+                    Write-Host $installed[$i].displayName -NoNewline -ForegroundColor White
+                    Write-Host ("  $($installed[$i].stableTag)") -ForegroundColor Gray
+                }
+                $answer = Read-UiChoice 'Номер сборки (Enter — назад)'
                 if (-not $answer) { continue }
                 $number = 0
                 if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $installed.Count) { throw 'Такой установленной сборки нет.' }
@@ -125,12 +191,12 @@ function Show-EngineManager {
 function Update-ModelProfile {
     $model = Read-ModelSelection
     if (-not $model) { return }
-    Write-Host "`n  Профиль: $($model.displayName)" -ForegroundColor Cyan
-    Write-Host '  Enter оставляет значение без изменений.' -ForegroundColor DarkGray
-    $name = Read-Host "Отображаемое имя [$($model.displayName)]"
-    $output = Read-Host "Лимит вывода [$($model.outputLimit)]"
-    $reasoning = Read-Host "Reasoning: auto / on / off [$($model.reasoning)]"
-    $path = Read-Host 'Новый путь к GGUF (для перемещённой модели, Enter — оставить)'
+    Write-UiSection ("Профиль: {0}" -f $model.displayName)
+    Write-Host '  Enter оставляет текущее значение.' -ForegroundColor DarkGray
+    $name = Read-Host "  > Имя (Enter: $($model.displayName))"
+    $output = Read-Host "  > Лимит вывода (Enter: $($model.outputLimit))"
+    $reasoning = Read-Host "  > Reasoning auto/on/off (Enter: $($model.reasoning))"
+    $path = Read-Host '  > Путь к GGUF (Enter: оставить текущий)'
     $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
     if ($name) { $update.DisplayName = $name }
     if ($output) {
@@ -147,20 +213,18 @@ function Update-ModelProfile {
 
 while ($true) {
     Show-Overview
-    Write-Host '  МОДЕЛИ' -ForegroundColor DarkGray
-    Write-Host '   1  Добавить GGUF с диска' -ForegroundColor White
-    Write-Host '   2  Запустить модель' -ForegroundColor White
-    Write-Host '   3  Настроить модель' -ForegroundColor White
-    Write-Host '   4  Удалить модель из списка' -ForegroundColor White
-    Write-Host ''
-    Write-Host '  ДВИЖОК' -ForegroundColor DarkGray
-    Write-Host '   5  Управление сборками llama.cpp' -ForegroundColor White
-    Write-Host ''
-    Write-Host '  ИНТЕГРАЦИИ' -ForegroundColor DarkGray
-    Write-Host '   6  Синхронизировать коннекторы' -ForegroundColor White
-    Write-Host ''
-    Write-Host '   0  Выход' -ForegroundColor Gray
-    $choice = Read-Host '  Выбор'
+    Write-UiSection 'Модели'
+    Write-UiMenuItem '1' 'Добавить GGUF с диска' 'зарегистрировать файл модели'
+    Write-UiMenuItem '2' 'Запустить модель' 'поднять локальный API-сервер'
+    Write-UiMenuItem '3' 'Настроить профиль модели'
+    Write-UiMenuItem '4' 'Удалить профиль' 'файлы GGUF останутся на диске'
+    Write-UiSection 'Движок'
+    Write-UiMenuItem '5' 'Управлять сборками llama.cpp'
+    Write-UiSection 'Интеграции'
+    Write-UiMenuItem '6' 'Синхронизировать приложения' 'OpenCode'
+    Write-UiSection 'Сеанс'
+    Write-UiMenuItem '0' 'Выход' -Muted
+    $choice = Read-UiChoice 'Выбери действие'
     try {
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\register-model.ps1') -ProjectRoot $ProjectRoot }
@@ -172,7 +236,11 @@ while ($true) {
             '0' { return }
             default { Write-Host 'Выбери пункт из меню.' -ForegroundColor Yellow }
         }
-    } catch { Write-Host "`n  Ошибка: $($_.Exception.Message)" -ForegroundColor Red }
+    } catch {
+        Write-Host ''
+        Write-Host '  [error] ' -NoNewline -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
+    }
     Write-Host ''
     [void](Read-Host 'Нажми Enter, чтобы продолжить')
 }

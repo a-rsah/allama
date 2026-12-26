@@ -231,6 +231,12 @@ try {
     Assert-True ($null -eq $config.providers.local.models.PSObject.Properties[$model.id]) 'Removed profile is removed from OpenCode'
     Assert-True ($null -ne $config.providers.localai.models.PSObject.Properties['manual-model']) 'Unmanaged OpenCode entry remains after cleanup'
 
+    [IO.File]::WriteAllText($configPath,'',[Text.UTF8Encoding]::new($false))
+    & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
+    $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
+    Assert-Equal $config.providers.local.name 'Local' 'An empty OpenCode config is restored to the launcher default structure'
+    Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 4 'An invalid OpenCode config is backed up before recovery'
+
     $registeredCount = @(Read-LocalAIRegistry -Paths $paths).models.Count
     $badModelPath = Join-Path $fixtureRoot 'not-gguf.gguf'
     [IO.File]::WriteAllBytes($badModelPath,[byte[]](0x00,0x01,0x02,0x03))

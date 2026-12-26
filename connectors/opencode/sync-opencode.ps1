@@ -69,8 +69,26 @@ function New-OpenCodeModel {
 }
 
 $configExisted = Test-Path -LiteralPath $ConfigPath -PathType Leaf
-if ($configExisted) { $Config = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop }
-else { $Config = [pscustomobject]@{} }
+$configNeedsRecovery = $false
+if ($configExisted) {
+    $configText = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw -ErrorAction Stop
+    try {
+        if ([string]::IsNullOrWhiteSpace($configText)) { throw 'Config file is empty.' }
+        $Config = ConvertFrom-Json -InputObject $configText -ErrorAction Stop
+        if ($null -eq $Config -or $Config -is [Array] -or $Config -isnot [pscustomobject]) { throw 'Config root must be a JSON object.' }
+        $providersProperty = $Config.PSObject.Properties['providers']
+        if ($providersProperty -and $null -ne $providersProperty.Value -and $providersProperty.Value -isnot [pscustomobject]) { throw 'Config providers must be a JSON object.' }
+        if ($providersProperty -and $providersProperty.Value) {
+            $localProperty = $providersProperty.Value.PSObject.Properties[$providerId]
+            if ($localProperty -and ($null -eq $localProperty.Value -or $localProperty.Value -isnot [pscustomobject])) { throw "Provider '$providerId' must be a JSON object." }
+            if ($localProperty -and $localProperty.Value.models -and $localProperty.Value.models -isnot [pscustomobject]) { throw "Provider '$providerId' models must be a JSON object." }
+        }
+    } catch {
+        $configNeedsRecovery = $true
+        $Config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+        Write-Warning "OpenCode config is empty or invalid; Launcher will back it up and restore its default structure before sync. $($_.Exception.Message)"
+    }
+} else { $Config = [pscustomobject]@{} }
 if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
 if (-not $Config.providers) { Set-ObjectProperty -Object $Config -Name 'providers' -Value ([pscustomobject]@{}) }
 $providerProperty = $Config.providers.PSObject.Properties[$providerId]
@@ -106,7 +124,7 @@ foreach ($model in $CurrentModels) {
 $candidateJson = ConvertTo-Json -InputObject $Config -Depth 100
 $null = $candidateJson | ConvertFrom-Json -ErrorAction Stop
 $changed = $true
-if ($configExisted) {
+if ($configExisted -and -not $configNeedsRecovery) {
     $previousJson = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop | ConvertTo-Json -Depth 100
     $changed = $previousJson -cne $candidateJson
 }
