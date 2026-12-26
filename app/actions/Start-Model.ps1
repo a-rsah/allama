@@ -45,10 +45,12 @@ $Arguments = @(
     '--host', '127.0.0.1',
     '--port', "$Port"
 )
-Write-Host "Модель: $($Model.displayName)"
-Write-Host "Сборка: $($Build.displayName) · $($Build.stableTag) (build $($Build.buildTag))"
-Write-Host 'Контекст: автоматическая подгонка, максимум 4096 токенов, запас около 1 ГиБ'
-Write-Host "API: http://127.0.0.1:$Port/v1"
+Write-Host ''
+Write-Host '  +-- ЗАПУСК МОДЕЛИ ----------------------------------------+' -ForegroundColor DarkCyan
+Write-Host "  Модель   : $($Model.displayName)" -ForegroundColor White
+Write-Host "  Сборка   : $($Build.displayName) · $($Build.stableTag) (build $($Build.buildTag))" -ForegroundColor Gray
+Write-Host '  Контекст : авто, максимум 4096 токенов' -ForegroundColor Gray
+Write-Host "  API      : http://127.0.0.1:$Port/v1" -ForegroundColor Cyan
 
 $ArgumentLine = ($Arguments | ForEach-Object {
     if ($_ -match '[\s"]') { '"' + $_.Replace('"','\"') + '"' } else { $_ }
@@ -65,7 +67,7 @@ try {
     }
     if (-not $Properties -or $Properties.default_generation_settings.n_ctx -le 0) { throw 'llama-server не сообщил подобранный контекст через /props.' }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
-    Write-Host "Фактический контекст: $ActualContext токенов"
+    Write-Host "  [ok] Сервер готов. Контекст: $ActualContext токенов." -ForegroundColor Green
     & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
     $ServerProcess.WaitForExit()
     exit $ServerProcess.ExitCode

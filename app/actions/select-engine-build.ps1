@@ -13,4 +13,5 @@ $server = Join-Path (Join-Path $Paths.Engines $Build.relativePath) 'llama-server
 if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "Исполняемый файл сборки не найден: $server" }
 $Registry.engineBuilds.selectedVariantId = $VariantId
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
-Write-Host "Выбрана сборка $($Build.displayName)." -ForegroundColor Green
+Write-Host ''
+Write-Host "  [ok] Выбрана сборка: $($Build.displayName)." -ForegroundColor Green

@@ -206,7 +206,7 @@ try {
     Assert-True ($null -ne $config.providers.localai.models.PSObject.Properties['manual-model']) 'Unmanaged OpenCode entry is preserved'
     Assert-True ($null -ne $config.providers.local.models.PSObject.Properties[$model.id]) 'Registered model is projected to OpenCode'
     Assert-Equal $config.providers.local.name 'Local' 'OpenCode provider has a short readable name'
-    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.name 'Contract 7B (Q4_K_M)' 'OpenCode model name remains human readable'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.name 'Contract renamed' 'OpenCode model name remains human readable after profile edits'
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.modelID $model.id 'OpenCode API alias matches the readable model ID'
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 4096 'OpenCode projection uses the model output limit'
     Assert-Equal $config.providers.localai.settings.preserved 'yes' 'Existing provider settings are preserved'

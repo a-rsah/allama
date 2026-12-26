@@ -32,9 +32,12 @@ $backupPath = $null
 $installedNewBuild = $false
 New-Item -ItemType Directory -Path $downloadRoot,$payloadRoot -Force | Out-Null
 try {
+    Write-Host ''
+    Write-Host "  [..] Загружаю и проверяю файлы сборки: $($Variant.displayName)." -ForegroundColor Cyan
     foreach ($asset in @($Variant.assets)) {
         Save-VerifiedAsset -Asset $asset -DestinationDirectory $downloadRoot | Out-Null
     }
+    Write-Host '  [..] Распаковываю и проверяю llama-server.exe.' -ForegroundColor Cyan
     foreach ($asset in @($Variant.assets)) {
         Expand-Archive -LiteralPath (Join-Path $downloadRoot $asset.name) -DestinationPath $payloadRoot -Force
     }
@@ -45,7 +48,7 @@ try {
 
     $oldBuild = @($Registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
     if ($oldBuild -and $oldBuild.stableTag -ceq $Variant.stableTag -and $oldBuild.buildTag -ceq $Variant.buildTag) {
-        Write-Host "Сборка $VariantId уже обновлена до $($Variant.stableTag)."
+        Write-Host "  [ok] Сборка уже актуальна: $($Variant.stableTag)." -ForegroundColor Green
         return
     }
     if (Test-Path -LiteralPath $destination) {
@@ -76,7 +79,7 @@ try {
         throw
     }
     if ($backupPath) {
-        Write-Host "Предыдущая сборка сохранена: $backupPath" -ForegroundColor DarkGray
+        Write-Host "  [i] Предыдущая сборка сохранена: $backupPath" -ForegroundColor DarkGray
         $engineBackupRoot = [IO.Path]::GetFullPath((Join-Path $Paths.Backups 'engines')).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
         $oldBackups = @(Get-ChildItem -LiteralPath (Split-Path -Parent $backupPath) -Directory -Filter "$VariantId-*" | Where-Object { $_.FullName -ine $backupPath })
         foreach ($oldBackup in $oldBackups) {
@@ -85,7 +88,7 @@ try {
             Remove-Item -LiteralPath $resolvedBackup -Recurse -Force
         }
     }
-    Write-Host "Добавлена сборка $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))." -ForegroundColor Green
+    Write-Host "  [ok] Установлена сборка: $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))." -ForegroundColor Green
 } finally {
     if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }
 }

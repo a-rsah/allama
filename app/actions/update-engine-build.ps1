@@ -10,7 +10,7 @@ if (-not $All -and -not $VariantId) { throw 'Укажи VariantId или выб�
 $Paths = Initialize-LocalAIState -ProjectRoot $ProjectRoot
 $Registry = Read-LocalAIRegistry -Paths $Paths
 $targets = if ($All) { @($Registry.engineBuilds.installed | ForEach-Object { [string]$_.variantId }) } else { @($VariantId) }
-if ($targets.Count -eq 0) { Write-Host 'Установленных сборок для обновления нет.'; return }
+if ($targets.Count -eq 0) { Write-Host '  [!] Установленных сборок для обновления нет.' -ForegroundColor Yellow; return }
 
 $results = @()
 foreach ($target in $targets) {
@@ -36,6 +36,11 @@ foreach ($target in $targets) {
     }
 }
 foreach ($result in $results) {
-    $color = switch ($result.Status) { 'updated' { 'Green' } 'current' { 'DarkGray' } default { 'Yellow' } }
-    Write-Host ("{0}: {1}" -f $result.VariantId,$result.Message) -ForegroundColor $color
+    $style = switch ($result.Status) {
+        'updated' { @('[ok]','Green') }
+        'current' { @('[i]','DarkGray') }
+        default { @('[!]','Yellow') }
+    }
+    Write-Host ("  {0} " -f $style[0]) -NoNewline -ForegroundColor $style[1]
+    Write-Host ("{0}: {1}" -f $result.VariantId,$result.Message) -ForegroundColor Gray
 }

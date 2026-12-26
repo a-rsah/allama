@@ -33,4 +33,5 @@ if ($PSBoundParameters.ContainsKey('PrimaryPath')) {
 }
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
-Write-Host "Профиль обновлён: $($Model.displayName)" -ForegroundColor Green
+Write-Host ''
+Write-Host "  [ok] Профиль обновлён: $($Model.displayName)." -ForegroundColor Green

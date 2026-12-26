@@ -56,6 +56,8 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
         $freshStateProperty.Value.status = 'needs-sync'
         $freshStateProperty.Value.lastError = $_.Exception.Message
         Write-LocalAIRegistry -Paths $Paths -Registry $fresh
-        Write-Warning "$($manifest.displayName) sync failed: $($_.Exception.Message)"
+        Write-Host ''
+        Write-Host "  [!] $($manifest.displayName): синхронизация не выполнена." -ForegroundColor Yellow
+        Write-Host "      $($_.Exception.Message)" -ForegroundColor Gray
     }
 }

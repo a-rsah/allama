@@ -11,5 +11,6 @@ $Registry.engineCatalog.buildTag = $Catalog.buildTag
 $Registry.engineCatalog.checkedAt = $Catalog.checkedAt
 $Registry.engineCatalog.variants = @($Catalog.variants)
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
-Write-Host "Каталог обновлён: $($Catalog.stableTag), binary build $($Catalog.buildTag)."
-Write-Host "Доступно вариантов Windows x64: $(@($Catalog.variants).Count)."
+Write-Host ''
+Write-Host "  [ok] Каталог обновлён: $($Catalog.stableTag), binary build $($Catalog.buildTag)." -ForegroundColor Green
+Write-Host "  Доступно вариантов Windows x64: $(@($Catalog.variants).Count)." -ForegroundColor Gray

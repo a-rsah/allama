@@ -17,7 +17,11 @@ if (-not $SourcePath) {
         $picker.Title = 'Выбери существующий GGUF-файл'
         $picker.Filter = 'GGUF model (*.gguf)|*.gguf|All files (*.*)|*.*'
         if ($picker.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $SourcePath = $picker.FileName }
-    } catch { $SourcePath = Read-Host 'Полный путь к GGUF-файлу' }
+    } catch {
+        Write-Host ''
+        Write-Host '  > Полный путь к GGUF-файлу: ' -NoNewline -ForegroundColor Cyan
+        $SourcePath = Read-Host
+    }
 }
 if (-not $SourcePath) { throw 'Файл модели не выбран.' }
 $SourcePath = (Resolve-Path -LiteralPath $SourcePath -ErrorAction Stop).Path
@@ -38,8 +42,9 @@ $parameterDefault = if ($parameterMatch.Success) { $parameterMatch.Value.ToUpper
 $familyDefault = if ($parameterMatch.Success) { $withoutQuant.Substring(0,$parameterMatch.Index).TrimEnd('-','_',' ') } else { $withoutQuant }
 function Read-ModelField {
     param([Parameter(Mandatory = $true)][string]$Label,[string]$DefaultValue)
-    if ($DefaultValue) { return Read-Host "  > $Label (Enter = $DefaultValue)" }
-    return Read-Host "  > $Label (значение не распознано, введи вручную)"
+    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    if ($DefaultValue) { return Read-Host "$Label (Enter = $DefaultValue)" }
+    return Read-Host "$Label (значение не распознано, введи вручную)"
 }
 if (-not $Family) {
     Write-Host ''
@@ -80,8 +85,12 @@ while (@($Registry.models | Where-Object { $_.id -ceq $modelId -and [string]$_.p
     $collisionIndex++
 }
 if ($existing -and -not $ReplaceExisting) {
-    $answer = Read-Host "Модель '$($existing.displayName)' уже зарегистрирована. Обновить профиль? Введи Y"
-    if ($answer -notmatch '^(?i)y$') { Write-Host 'Регистрация отменена.'; return }
+    Write-Host ''
+    Write-Host "  [!] Модель '$($existing.displayName)' уже зарегистрирована." -ForegroundColor Yellow
+    Write-Host '      Повторная регистрация обновит её профиль.' -ForegroundColor Gray
+    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    $answer = Read-Host 'Обновить профиль? Y (Enter — отмена)'
+    if ($answer -notmatch '^(?i)y$') { Write-Host '  [..] Регистрация отменена.' -ForegroundColor DarkGray; return }
 }
 $usedPorts = @($Registry.models | Where-Object { $_.id -cne $modelId } | ForEach-Object { [int]$_.port })
 $port = if ($existing) { [int]$existing.port } else { $candidate = 9932; while ($candidate -in $usedPorts) { $candidate++ }; $candidate }
@@ -104,5 +113,6 @@ $entry = [pscustomobject]@{
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and (-not $existing -or $_.id -cne $existing.id) }) + @($entry)
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
-Write-Host "Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green
-Write-Host "Файл используется на месте: $($entry.primaryPath)"
+Write-Host ''
+Write-Host "  [ok] Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green
+Write-Host "  GGUF оставлен по исходному пути: $($entry.primaryPath)" -ForegroundColor Gray

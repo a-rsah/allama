@@ -86,7 +86,9 @@ if ($configExisted) {
     } catch {
         $configNeedsRecovery = $true
         $Config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
-        Write-Warning "OpenCode config is empty or invalid; Launcher will back it up and restore its default structure before sync. $($_.Exception.Message)"
+        Write-Host ''
+        Write-Host '  [!] Конфиг OpenCode пустой или имеет неверный формат.' -ForegroundColor Yellow
+        Write-Host '      Перед синхронизацией исходный файл будет сохранён, а структура восстановлена.' -ForegroundColor Gray
     }
 } else { $Config = [pscustomobject]@{} }
 if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
@@ -143,4 +145,4 @@ if ($changed) {
 }
 $ConnectorState.managedModelIds = @($CurrentModels | ForEach-Object { [string]$_.id })
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
-Write-Host "OpenCode обновлён: $($CurrentModels.Count) моделей, конфиг $ConfigPath"
+Write-Host "  [ok] OpenCode синхронизирован: $($CurrentModels.Count) моделей." -ForegroundColor Green

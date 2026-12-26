@@ -50,11 +50,12 @@ function Read-ModelSelection {
     }
     for ($i = 0; $i -lt $models.Count; $i++) {
         $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+        Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
         Write-Host $models[$i].displayName -NoNewline -ForegroundColor White
         $state = if ($missingFiles -eq 0) { '[доступна]' } else { '[файл не найден]' }
         Write-Host ("  $state") -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
     }
+    Write-Host ''
     $answer = Read-UiChoice 'Номер модели (Enter — назад)'
     if (-not $answer) { return $null }
     $number = 0
@@ -97,7 +98,11 @@ function Get-EngineState {
     $registry = Get-Registry
     if (-not $registry.engineCatalog.checkedAt -or @($registry.engineCatalog.variants).Count -eq 0) {
         try { & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot; $registry = Get-Registry }
-        catch { Write-Warning "Не удалось получить каталог сборок. Будут показаны сохранённые данные. $($_.Exception.Message)" }
+        catch {
+            Write-Host ''
+            Write-Host '  [!] Не удалось загрузить каталог сборок; показаны сохранённые данные.' -ForegroundColor Yellow
+            Write-Host "      $($_.Exception.Message)" -ForegroundColor DarkGray
+        }
     }
     return $registry
 }
@@ -107,13 +112,14 @@ function Read-EngineVariant {
     for ($i = 0; $i -lt $Variants.Count; $i++) {
         $variant = $Variants[$i]
         $installed = @((Get-Registry).engineBuilds.installed | Where-Object { $_.variantId -ceq $variant.variantId }) | Select-Object -First 1
-        Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+        Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
         Write-Host $variant.displayName -NoNewline -ForegroundColor White
         if ($installed) { Write-Host ("  [установлена $($installed.stableTag)]") -ForegroundColor Green }
         elseif (-not $variant.installable) { Write-Host '  [недоступна]' -ForegroundColor Red }
         else { Write-Host '  [доступна]' -ForegroundColor Gray }
         if (-not $variant.installable) { Write-Host ("      Причина: $($variant.unavailableReason)") -ForegroundColor DarkGray }
     }
+    Write-Host ''
     $answer = Read-UiChoice $Prompt
     if (-not $answer) { return $null }
     $number = 0
@@ -149,24 +155,36 @@ function Show-EngineManager {
         Write-UiMenuItem '4' 'Выбрать установленную сборку'
         Write-UiMenuItem '5' 'Показать устройства для выбранной сборки'
         Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot }
             '2' {
                 $variants = @($registry.engineCatalog.variants)
-                if ($variants.Count -eq 0) { Write-Host 'Сначала обнови каталог релизов.' -ForegroundColor Yellow; continue }
-                $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — отмена)'
+                if ($variants.Count -eq 0) {
+                    Write-Host ''
+                    Write-Host '  [!] Список сборок пуст.' -ForegroundColor Yellow
+                    Write-Host '      Обнови каталог релизов, затем повтори выбор.' -ForegroundColor Gray
+                    continue
+                }
+                $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — назад)'
                 if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
             }
             '3' { & (Join-Path $PSScriptRoot 'actions\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All }
             '4' {
                 $installed = @($registry.engineBuilds.installed)
-                if ($installed.Count -eq 0) { Write-Host 'Сначала установи сборку.' -ForegroundColor Yellow; continue }
+                if ($installed.Count -eq 0) {
+                    Write-Host ''
+                    Write-Host '  [!] Нет установленных сборок.' -ForegroundColor Yellow
+                    Write-Host '      Установи сборку, затем выбери её.' -ForegroundColor Gray
+                    continue
+                }
                 for ($i = 0; $i -lt $installed.Count; $i++) {
-                    Write-Host ('  [{0,2}] ' -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+                    Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
                     Write-Host $installed[$i].displayName -NoNewline -ForegroundColor White
                     Write-Host ("  $($installed[$i].stableTag)") -ForegroundColor Gray
                 }
+                Write-Host ''
                 $answer = Read-UiChoice 'Номер сборки (Enter — назад)'
                 if (-not $answer) { continue }
                 $number = 0
@@ -175,16 +193,24 @@ function Show-EngineManager {
             }
             '5' {
                 $selectedBuild = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-                if (-not $selectedBuild) { Write-Host 'Сначала установи и выбери сборку.' -ForegroundColor Yellow; continue }
+                if (-not $selectedBuild) {
+                    Write-Host ''
+                    Write-Host '  [!] Сборка не выбрана.' -ForegroundColor Yellow
+                    Write-Host '      Установи сборку и выбери её в меню движка.' -ForegroundColor Gray
+                    continue
+                }
                 $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
                 $deviceCheck = Invoke-LocalAIExecutable -FilePath $server -Arguments @('--list-devices')
                 if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
                 $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
             }
             '0' { return }
-            default { Write-Host 'Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }
-        if ($choice -ne '0') { [void](Read-Host 'Нажми Enter, чтобы продолжить') }
+        if ($choice -ne '0') {
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+        }
     }
 }
 
@@ -193,10 +219,10 @@ function Update-ModelProfile {
     if (-not $model) { return }
     Write-UiSection ("Профиль: {0}" -f $model.displayName)
     Write-Host '  Enter оставляет текущее значение.' -ForegroundColor DarkGray
-    $name = Read-Host "  > Имя (Enter: $($model.displayName))"
-    $output = Read-Host "  > Лимит вывода (Enter: $($model.outputLimit))"
-    $reasoning = Read-Host "  > Reasoning auto/on/off (Enter: $($model.reasoning))"
-    $path = Read-Host '  > Путь к GGUF (Enter: оставить текущий)'
+    $name = Read-UiChoice "Имя (Enter: $($model.displayName))"
+    $output = Read-UiChoice "Лимит вывода (Enter: $($model.outputLimit))"
+    $reasoning = Read-UiChoice "Reasoning auto/on/off (Enter: $($model.reasoning))"
+    $path = Read-UiChoice 'Путь к GGUF (Enter: оставить текущий)'
     $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
     if ($name) { $update.DisplayName = $name }
     if ($output) {
@@ -224,6 +250,7 @@ while ($true) {
     Write-UiMenuItem '6' 'Синхронизировать приложения' 'OpenCode'
     Write-UiSection 'Сеанс'
     Write-UiMenuItem '0' 'Выход' -Muted
+    Write-Host ''
     $choice = Read-UiChoice 'Выбери действие'
     try {
         switch ($choice) {
@@ -234,7 +261,7 @@ while ($true) {
             '5' { Show-EngineManager }
             '6' { & (Join-Path $PSScriptRoot 'actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
             '0' { return }
-            default { Write-Host 'Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }
     } catch {
         Write-Host ''
@@ -242,5 +269,5 @@ while ($true) {
         Write-Host $_.Exception.Message -ForegroundColor Red
     }
     Write-Host ''
-    [void](Read-Host 'Нажми Enter, чтобы продолжить')
+    [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
 }

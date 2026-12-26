@@ -34,4 +34,4 @@ if ($previousJson -cne $candidateJson) {
     Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
     Write-LocalAIJsonAtomic -Path $ConfigPath -Value $Config
 }
-Write-Host "OpenCode context обновлён: $ContextSize, вывод $OutputLimit для $ModelId"
+Write-Host "  [ok] OpenCode: контекст $ContextSize, вывод $OutputLimit для $ModelId." -ForegroundColor Green

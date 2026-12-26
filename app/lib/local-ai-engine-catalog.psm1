@@ -106,6 +106,39 @@ function Get-LLamaLatestCatalog {
     }
 }
 
+function Format-LocalAIByteCount {
+    param([long]$Bytes)
+    if ($Bytes -ge 1GB) { return ('{0:N1} GiB' -f ($Bytes / 1GB)) }
+    if ($Bytes -ge 1MB) { return ('{0:N1} MiB' -f ($Bytes / 1MB)) }
+    if ($Bytes -ge 1KB) { return ('{0:N0} KiB' -f ($Bytes / 1KB)) }
+    return "$Bytes B"
+}
+
+function Write-LocalAIInlineDownloadProgress {
+    param([string]$Name,[long]$Downloaded,[long]$Total)
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $width = [Math]::Max(48,[Console]::WindowWidth - 1)
+        $byteText = Format-LocalAIByteCount -Bytes $Downloaded
+        $percentText = if ($Total -gt 0) { '{0,3}%' -f [Math]::Min(100,[Math]::Floor(100 * $Downloaded / $Total)) } else { '     ' }
+        $visibleName = [string]$Name
+        if ($visibleName.Length -gt 26) { $visibleName = $visibleName.Substring(0,11) + '...' + $visibleName.Substring($visibleName.Length - 12) }
+        $prefix = "  > Загрузка $visibleName "
+        $suffix = " $percentText  $byteText"
+        $barWidth = [Math]::Max(8,[Math]::Min(22,$width - $prefix.Length - $suffix.Length - 4))
+        if ($Total -gt 0) { $filled = [int][Math]::Floor($barWidth * [Math]::Min(1.0,($Downloaded / [double]$Total))) }
+        else { $filled = [int](($Downloaded / 65536) % $barWidth) }
+        $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
+        $line = "$prefix[$bar]$suffix"
+        if ($line.Length -ge $width) { $line = $line.Substring(0,$width - 1) }
+        $previousColor = [Console]::ForegroundColor
+        try {
+            [Console]::ForegroundColor = [ConsoleColor]::Cyan
+            [Console]::Write("`r" + $line.PadRight($width))
+        } finally { [Console]::ForegroundColor = $previousColor }
+    } catch { }
+}
+
 function Save-VerifiedAsset {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Asset,[Parameter(Mandatory = $true)][string]$DestinationDirectory)
@@ -115,11 +148,52 @@ function Save-VerifiedAsset {
     $destination = Join-Path $DestinationDirectory ([IO.Path]::GetFileName([string]$Asset.name))
     $temporary = "$destination.download.$([guid]::NewGuid().ToString('N'))"
     try {
-        Invoke-WebRequest -Uri ([string]$Asset.url) -OutFile $temporary -TimeoutSec 1800
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $request = [Net.HttpWebRequest]::Create([uri][string]$Asset.url)
+        $request.Method = 'GET'
+        $request.UserAgent = 'LocalAI-Launcher'
+        $request.Timeout = 1800000
+        $request.ReadWriteTimeout = 1800000
+        $response = $null
+        $inputStream = $null
+        $outputStream = $null
+        try {
+            $response = $request.GetResponse()
+            $totalBytes = [long]$response.ContentLength
+            $inputStream = $response.GetResponseStream()
+            $outputStream = [IO.File]::Open($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            $buffer = New-Object byte[] 65536
+            $downloadedBytes = [long]0
+            Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded 0 -Total $totalBytes
+            $lastProgressAt = Get-Date
+            $lastPercent = -1
+            while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                $outputStream.Write($buffer,0,$read)
+                $downloadedBytes += $read
+                $now = Get-Date
+                $percent = if ($totalBytes -gt 0) { [int][Math]::Floor(100 * $downloadedBytes / $totalBytes) } else { -1 }
+                if ($percent -ne $lastPercent -or ($now - $lastProgressAt).TotalMilliseconds -ge 250) {
+                    Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
+                    $lastProgressAt = $now
+                    $lastPercent = $percent
+                }
+            }
+            $outputStream.Flush()
+            Write-LocalAIInlineDownloadProgress -Name ([IO.Path]::GetFileName([string]$Asset.name)) -Downloaded $downloadedBytes -Total $totalBytes
+            Write-Host ''
+        } finally {
+            if ($outputStream) { $outputStream.Dispose() }
+            if ($inputStream) { $inputStream.Dispose() }
+            if ($response) { $response.Dispose() }
+        }
         $actual = (Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -cne [string]$Asset.sha256) { throw "SHA-256 mismatch for '$($Asset.name)'. Expected $($Asset.sha256), got $actual." }
+        Write-Host "  [ok] SHA-256 подтверждён: $([IO.Path]::GetFileName([string]$Asset.name))" -ForegroundColor Green
         Move-Item -LiteralPath $temporary -Destination $destination -Force
         return $destination
+    } catch {
+        try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
+        throw
     } finally {
         if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
     }
