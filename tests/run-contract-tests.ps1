@@ -70,7 +70,7 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '0.1.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.0.0' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить GGUF с диска' 'Shared UI contract defines common screen actions'
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'

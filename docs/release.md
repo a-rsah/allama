@@ -6,7 +6,7 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\new-portable-release.ps1
 ```
 
-Для версионного артефакта укажи отдельный путь с номером версии из `app/ui/allama-ui-contract.js`, например `-OutputPath .\release\Allama-v0.1.0.zip`. Скрипт рядом создаст `.sha256`; не перезаписывай уже опубликованный архив.
+Для версионного артефакта укажи отдельный путь с номером версии из `app/ui/allama-ui-contract.js`, например `-OutputPath .\release\Allama-v1.0.0.zip`. Скрипт рядом создаст `.sha256`; не перезаписывай уже опубликованный архив.
 
 Скрипт собирает `release/Allama.zip` и SHA-256 sidecar. Явный manifest включает только приложение, `app/`, `connectors/` и файлы запуска. После распаковки `start.cmd`, `app/` и `connectors/` лежат сразу в выбранном каталоге; ZIP не содержит дополнительной папки-обёртки.
 
