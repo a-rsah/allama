@@ -24,7 +24,7 @@ function New-AllamaRegistry {
         connectors = [pscustomobject]@{
             opencode = [pscustomobject]@{ enabled = $true; managedModelIds = @(); status = 'not-synced'; lastSyncedAt = $null; lastError = $null }
         }
-        preferences = [pscustomobject]@{ defaultOutputLimit = 8192; defaultReasoning = 'auto'; maximumContext = 4096 }
+        preferences = [pscustomobject]@{ defaultOutputLimit = 8192; defaultReasoning = 'auto'; maximumContext = 4096; autoCheckUpdates = $true; updateCheckCheckedAt = $null; updateCheckLastError = $null; updateAvailableVersion = $null; updateReleaseUrl = $null }
     }
 }
 
@@ -246,6 +246,17 @@ function Assert-AllamaRegistry {
     if (-not [int]::TryParse([string]$Registry.preferences.defaultOutputLimit,[ref]$defaultOutput) -or $defaultOutput -lt 1) { throw 'Registry has an invalid default output limit.' }
     $maximumContext = 0
     if (-not [int]::TryParse([string]$Registry.preferences.maximumContext,[ref]$maximumContext) -or $maximumContext -lt 1) { throw 'Registry has an invalid maximum context.' }
+    $autoCheckUpdatesProperty = $Registry.preferences.PSObject.Properties['autoCheckUpdates']
+    if ($autoCheckUpdatesProperty -and $autoCheckUpdatesProperty.Value -isnot [bool]) { throw 'Registry has an invalid automatic update check preference.' }
+    $updateCheckedAtProperty = $Registry.preferences.PSObject.Properties['updateCheckCheckedAt']
+    if ($updateCheckedAtProperty -and $updateCheckedAtProperty.Value) {
+        $parsedUpdateCheckedAt = [DateTimeOffset]::MinValue
+        if (-not [DateTimeOffset]::TryParse([string]$updateCheckedAtProperty.Value,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$parsedUpdateCheckedAt)) { throw 'Registry has an invalid application update check timestamp.' }
+    }
+    $updateVersionProperty = $Registry.preferences.PSObject.Properties['updateAvailableVersion']
+    if ($updateVersionProperty -and $updateVersionProperty.Value -and [string]$updateVersionProperty.Value -notmatch '^\d+\.\d+\.\d+$') { throw 'Registry has an invalid available application version.' }
+    $updateUrlProperty = $Registry.preferences.PSObject.Properties['updateReleaseUrl']
+    if ($updateUrlProperty -and $updateUrlProperty.Value -and [string]$updateUrlProperty.Value -notmatch '^https://github\.com/a-rsah/allama/releases/tag/v\d+\.\d+\.\d+$') { throw 'Registry has an invalid application release URL.' }
 
     $modelIds = @{}
     $apiAliases = @{}

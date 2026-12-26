@@ -43,5 +43,15 @@ window.allamaUiRenderer = {
   line(contract, marker, text, tone = 'text', textTone) {
     const bodyTone = textTone || (['yellow', 'green', 'red'].includes(tone) ? 'active' : tone);
     return `${this.indent(contract)}<span class="${this.toneClass(contract, tone)}">${this.escapeHtml(marker)}</span> <span class="${this.toneClass(contract, bodyTone)}">${this.escapeHtml(text)}</span>`;
+  },
+
+  notice(contract, name, values = {}) {
+    const notice = contract.notices[name];
+    if (!notice) throw new Error(`Unknown UI notice: ${name}`);
+    const text = notice.template.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (placeholder, key) => {
+      if (!(key in values)) throw new Error(`UI notice ${name} requires value: ${key}`);
+      return String(values[key]);
+    });
+    return this.line(contract, notice.marker, text, notice.tone);
   }
 };

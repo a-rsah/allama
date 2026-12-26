@@ -76,9 +76,31 @@ function Write-AllamaUiStatus {
     Write-Host $Text -ForegroundColor ([string]$Contract.tones.text.terminal)
 }
 
+function Write-AllamaUiNotice {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][object]$Contract,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [hashtable]$Values = @{}
+    )
+    $noticeProperty = $Contract.notices.PSObject.Properties[$Name]
+    if (-not $noticeProperty) { throw "UI notice '$Name' is missing from the shared contract." }
+    $notice = $noticeProperty.Value
+    $text = [regex]::Replace([string]$notice.template,'\{([a-zA-Z][a-zA-Z0-9]*)\}',{
+        param($match)
+        $key = $match.Groups[1].Value
+        if (-not $Values.ContainsKey($key)) { throw "UI notice '$Name' requires value '$key'." }
+        return [string]$Values[$key]
+    })
+    $indent = Get-AllamaUiIndent -Contract $Contract
+    $toneProperty = $Contract.tones.PSObject.Properties[[string]$notice.tone]
+    if (-not $toneProperty) { throw "UI notice '$Name' references an unknown tone." }
+    Write-Host ($indent + [string]$notice.marker + ' ' + $text) -ForegroundColor ([string]$toneProperty.Value.terminal)
+}
+
 function Write-AllamaUiPrompt {
     param([Parameter(Mandatory = $true)][object]$Contract)
     Write-Host ((Get-AllamaUiIndent -Contract $Contract) + '> ') -NoNewline -ForegroundColor ([string]$Contract.tones.accent.terminal)
 }
 
-Export-ModuleMember -Function Get-AllamaUiContract, Get-AllamaUiSeparator, Write-AllamaUiBrandHeader, Write-AllamaUiSection, Write-AllamaUiMenuItem, Write-AllamaUiStatus, Write-AllamaUiPrompt
+Export-ModuleMember -Function Get-AllamaUiContract, Get-AllamaUiSeparator, Write-AllamaUiBrandHeader, Write-AllamaUiSection, Write-AllamaUiMenuItem, Write-AllamaUiStatus, Write-AllamaUiNotice, Write-AllamaUiPrompt

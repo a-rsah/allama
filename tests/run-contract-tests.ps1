@@ -55,6 +55,7 @@ try {
     Assert-True ($entries -contains 'app/lib/allama-ui.psm1') 'UI contract reader is packaged'
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
+    Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|\.git)(/|$)|^(engines|models)(/|$)|\.gguf($|\.)' })
     Assert-True ($forbiddenEntries.Count -eq 0) 'Checkout docs, tests, and root data, engine, and model folders are excluded'
@@ -74,6 +75,15 @@ try {
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить GGUF с диска' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Пересобрать provider Allama в OpenCode' 'Shared UI contract defines the OpenCode repair action'
+    Assert-Equal $uiContract.actions.manageAppUpdates 'Обновления Allama' 'Shared UI contract defines application update settings'
+    Assert-Equal $uiContract.screens.updates.navigationLabel 'Обновления Allama' 'Preview navigation includes the application updates screen'
+    Assert-Equal $uiContract.screens.models.navigationLabel $uiContract.actions.modelsAndProfiles 'Preview uses the actual models menu label'
+    Assert-Equal $uiContract.screens.engine.navigationLabel $uiContract.actions.manageEngineBuilds 'Preview uses the actual engine menu label'
+    Assert-Equal $uiContract.notices.updateAvailable.marker '[i]' 'Shared UI contract defines the update notice marker'
+    Assert-Equal $uiContract.notices.updateAvailable.tone 'muted' 'Shared UI contract defines the update notice tone'
+    Assert-True ([string]$uiContract.notices.updateAvailable.template -match '\{version\}') 'Shared UI contract defines the version placeholder for update notices'
+    $previewFixtures = Get-Content -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -Encoding UTF8 -Raw
+    Assert-True ($previewFixtures -match '(?s)fresh\s*:\s*\{\s*updateAvailable:\s*''\d+\.\d+\.\d+''') 'First-run preview scenario includes a sample update notice'
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
@@ -87,6 +97,7 @@ try {
     Assert-Equal $registry.schemaVersion 2 'Fresh registry uses schema version 2'
     Assert-Equal $registry.preferences.defaultOutputLimit 8192 'Fresh registry has the default output limit'
     Assert-Equal $registry.preferences.defaultReasoning 'auto' 'Fresh registry has automatic reasoning by default'
+    Assert-Equal $registry.preferences.autoCheckUpdates $true 'Fresh registry enables daily application update checks'
     $formattedFixture = ConvertTo-AllamaJson -Value ([pscustomobject]@{ top = [pscustomobject]@{ inner = 1 } })
     $expectedFormattedFixture = @('{','  "top": {','    "inner": 1','  }','}') -join "`n"
     Assert-Equal $formattedFixture $expectedFormattedFixture 'JSON formatter uses stable two-space indentation in both PowerShell versions'
@@ -108,6 +119,12 @@ try {
     $previousSchema = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
     $previousSchema.schemaVersion = 1
     Assert-Throws { Assert-AllamaRegistry -Registry $previousSchema } 'Previous schema version is rejected without migration'
+    $olderPreferences = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
+    $olderPreferences.preferences.PSObject.Properties.Remove('autoCheckUpdates')
+    $olderPreferences.preferences.PSObject.Properties.Remove('updateCheckCheckedAt')
+    $olderPreferences.preferences.PSObject.Properties.Remove('updateAvailableVersion')
+    $olderPreferences.preferences.PSObject.Properties.Remove('updateReleaseUrl')
+    Assert-AllamaRegistry -Registry $olderPreferences
     $badSelection = ConvertFrom-Json (ConvertTo-Json $registry -Depth 100)
     $badSelection.engineBuilds.selectedVariantId = 'win-x64-cpu'
     Assert-Throws { Assert-AllamaRegistry -Registry $badSelection } 'A selected but uninstalled engine is rejected'

@@ -20,11 +20,12 @@ window.allamaUiContract = {
   },
   "screens": {
     "home": { "navigationLabel": "Главный экран" },
-    "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели" },
+    "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели и профили" },
     "profile": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Профиль модели" },
-    "engine": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Сборки движка" },
+    "engine": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Управлять сборками llama.cpp" },
     "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
-    "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" }
+    "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
+    "updates": { "title": "ОБНОВЛЕНИЯ ALLAMA", "navigationLabel": "Обновления Allama" }
   },
   "homeSections": {
     "models": "МОДЕЛИ",
@@ -34,12 +35,22 @@ window.allamaUiContract = {
     "actions": "ДЕЙСТВИЯ",
     "serverSettings": "ПАРАМЕТРЫ LLAMA-SERVER"
   },
+  "notices": {
+    "updateAvailable": {
+      "marker": "[i]",
+      "tone": "muted",
+      "template": "Доступна новая версия {version}"
+    }
+  },
   "actions": {
     "addModel": "Добавить GGUF с диска",
     "startModel": "Запустить модель",
     "modelsAndProfiles": "Модели и профили",
     "manageEngineBuilds": "Управлять сборками llama.cpp",
     "syncApplications": "Синхронизировать приложения",
+    "manageAppUpdates": "Обновления Allama",
+    "checkAppUpdates": "Проверить обновления",
+    "toggleAutoUpdateCheck": "Автоматическая проверка обновлений",
     "exit": "Выход",
     "back": "Назад",
     "editProfile": "Изменить профиль",

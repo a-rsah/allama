@@ -7,6 +7,13 @@ $UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 
 function Get-Registry { Read-AllamaRegistry -Paths $Paths }
 
+function Get-UpdatePreferenceValue {
+    param([Parameter(Mandatory = $true)]$Registry,[Parameter(Mandatory = $true)][string]$Name,$DefaultValue)
+    $property = $Registry.preferences.PSObject.Properties[$Name]
+    if ($property) { return $property.Value }
+    return $DefaultValue
+}
+
 function Get-RegisteredModels {
     $registry = Get-Registry
     return @($registry.models | Sort-Object displayName)
@@ -61,6 +68,10 @@ function Show-Overview {
     $registry = Get-Registry
     Clear-Host
     Write-AllamaUiBrandHeader -Contract $UiContract
+    $availableUpdate = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
+    if ($availableUpdate -and ([version]$availableUpdate -gt [version]$UiContract.version)) {
+        Write-AllamaUiNotice -Contract $UiContract -Name 'updateAvailable' -Values @{ version = $availableUpdate }
+    }
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
     $engineReady = $false
     if ($selected) {
@@ -88,6 +99,65 @@ function Show-Overview {
         if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
     }
     else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
+}
+
+function Show-AppUpdateManager {
+    while ($true) {
+        $registry = Get-Registry
+        Clear-Host
+        Write-UiSection $UiContract.screens.updates.title
+        $availableVersion = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
+        $releaseUrl = Get-UpdatePreferenceValue -Registry $registry -Name 'updateReleaseUrl' -DefaultValue $null
+        if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) {
+            Write-UiStatus -State 'warn' -Text ("Доступна версия {0}." -f $availableVersion)
+            Write-Host ("  Релиз: {0}" -f $releaseUrl) -ForegroundColor DarkGray
+        } else {
+            $lastUpdateError = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckLastError' -DefaultValue $null
+            if ($lastUpdateError) {
+                Write-UiStatus -State 'warn' -Text 'Не удалось получить актуальный статус обновлений.'
+                Write-Host ("  Причина: {0}" -f $lastUpdateError) -ForegroundColor DarkGray
+            } else { Write-UiStatus -State 'info' -Text ("Установлена последняя проверенная версия {0}." -f $UiContract.version) }
+        }
+        $lastUpdateCheck = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckCheckedAt' -DefaultValue $null
+        if ($lastUpdateCheck) {
+            try { $checkedAt = [DateTimeOffset]::Parse([string]$lastUpdateCheck,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
+            catch { $checkedAt = [string]$lastUpdateCheck }
+            Write-Host ("  Последняя проверка: {0}" -f $checkedAt) -ForegroundColor DarkGray
+        } else { Write-Host '  Последняя проверка: ещё не выполнялась' -ForegroundColor DarkGray }
+        Write-Host ''
+        Write-UiMenuItem '1' $UiContract.actions.checkAppUpdates
+        $autoCheckEnabled = [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
+        $autoCheckLabel = if ($autoCheckEnabled) { 'включена' } else { 'выключена' }
+        Write-UiMenuItem '2' $UiContract.actions.toggleAutoUpdateCheck $autoCheckLabel
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери действие'
+        switch ($choice) {
+            '1' {
+                $result = & (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot -ForceCheck
+                Write-Host ''
+                if ($result.Status -eq 'available') {
+                    Write-UiStatus -State 'warn' -Text ("Доступна версия {0}." -f $result.AvailableVersion)
+                    Write-Host ("  Открой релиз: {0}" -f $result.ReleaseUrl) -ForegroundColor Gray
+                } elseif ($result.Status -eq 'current') {
+                    Write-UiStatus -State 'ok' -Text ("У тебя последняя версия {0}." -f $UiContract.version)
+                } else {
+                    Write-UiStatus -State 'warn' -Text 'Не удалось проверить обновления.'
+                    Write-Host ("  {0}" -f $result.Error) -ForegroundColor DarkGray
+                }
+            }
+            '2' {
+                $registry.preferences.autoCheckUpdates = -not $autoCheckEnabled
+                Write-AllamaRegistry -Paths $Paths -Registry $registry
+            }
+            '0' { return }
+            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+        }
+        if ($choice -ne '0') {
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+        }
+    }
 }
 
 function Write-UiStatus {
@@ -517,6 +587,11 @@ function Update-ModelServerSettings {
     }
 }
 
+$startupRegistry = Get-Registry
+if ([bool](Get-UpdatePreferenceValue -Registry $startupRegistry -Name 'autoCheckUpdates' -DefaultValue $true)) {
+    [void](& (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot)
+}
+
 while ($true) {
     Show-Overview
     Write-UiSection $UiContract.homeSections.models
@@ -526,6 +601,7 @@ while ($true) {
     Write-UiSection $UiContract.homeSections.system
     Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
     Write-UiMenuItem '5' $UiContract.actions.syncApplications
+    Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
     Write-UiMenuItem '0' $UiContract.actions.exit -Muted
     Write-Host ''
     $choice = Read-UiChoice 'Выбери действие'
@@ -536,6 +612,7 @@ while ($true) {
             '3' { Show-ModelManager }
             '4' { Show-EngineManager }
             '5' { Show-IntegrationManager }
+            '6' { Show-AppUpdateManager }
             '0' { return }
             default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }

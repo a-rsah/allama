@@ -31,6 +31,7 @@ function renderScreen(screen, fixture) {
 
   if (screen === 'home') {
     rows.push(...uiRenderer.brandHeader(contract));
+    if (fixture.updateAvailable) rows.push(uiRenderer.notice(contract, 'updateAvailable', { version: fixture.updateAvailable }));
 
     rows.push(line(fixture.engine ? '[ok]' : '[!]', `Движок: ${fixture.engine || 'не выбран'}`, fixture.engine ? 'green' : 'yellow', 'dim'));
     const availableModels = fixture.models.filter(model => model.state === 'доступна').length;
@@ -69,6 +70,7 @@ function renderScreen(screen, fixture) {
       ...uiRenderer.sectionHeading(contract, contract.homeSections.system),
       line('[4]', contract.actions.manageEngineBuilds, 'yellow'),
       line('[5]', contract.actions.syncApplications, 'yellow'),
+      line('[6]', contract.actions.manageAppUpdates, 'yellow'),
       line('[0]', contract.actions.exit, 'dim'),
       '',
       line('>', 'Выбери действие', 'cyan')
@@ -132,13 +134,28 @@ function renderScreen(screen, fixture) {
     if (fixture.installedEngines.length > 1) rows.push(line('[2]', contract.actions.selectActiveEngine, 'yellow'));
     if (fixture.engine) rows.push(line(fixture.installedEngines.length > 1 ? '[3]' : '[2]', contract.actions.showEngineDevices, 'yellow'));
     rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
-  } else {
+  } else if (screen === 'integrations') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.integrations.title));
     const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
     const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
     rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
     if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
     rows.push('', line('[1]', contract.actions.syncOpenCode, 'yellow'), line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+  } else if (screen === 'updates') {
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.updates.title));
+    if (fixture.updateAvailable) {
+      rows.push(line('[!]', `Доступна версия ${fixture.updateAvailable}.`, 'yellow', 'dim'));
+      rows.push(line('', `Релиз: ${fixture.updateReleaseUrl}`, 'dim'));
+    } else if (fixture.updateCheckState === 'error') {
+      rows.push(line('[!]', 'Не удалось получить актуальный статус обновлений.', 'yellow', 'dim'));
+      if (fixture.updateError) rows.push(line('', `Причина: ${fixture.updateError}`, 'dim'));
+    } else {
+      rows.push(line('[i]', `Установлена последняя проверенная версия ${contract.version}.`, 'dim'));
+    }
+    rows.push(line('', `Последняя проверка: ${fixture.updateChecked || 'ещё не выполнялась'}`, 'dim'));
+    rows.push('', line('[1]', contract.actions.checkAppUpdates, 'yellow'));
+    rows.push(line('[2]', `${contract.actions.toggleAutoUpdateCheck}  ${fixture.updateAutoCheck ? 'включена' : 'выключена'}`, 'yellow'));
+    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
   }
 
   return rows.join('\n');
