@@ -17,8 +17,7 @@ window.allamaPreviewFixtures = {
     ],
     checked: 'сегодня, 10:30',
     models: [],
-    connector: 'ещё не синхронизирован',
-    error: null
+    connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'not-synced', lastError: null }]
   },
   ready: {
     updateAvailable: '1.0.2',
@@ -44,8 +43,7 @@ window.allamaPreviewFixtures = {
       { name: 'Qwen 2.5 14B Q4_K_M', file: 'Qwen2.5-14B-Instruct-Q4_K_M.gguf', port: 9932, state: 'доступна' },
       { name: 'Llama 3.1 8B Q5_K_M', file: 'Llama-3.1-8B-Instruct-Q5_K_M.gguf', port: 9933, state: 'доступна' }
     ],
-    connector: 'синхронизирован',
-    error: null
+    connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'synced', lastError: null }]
   },
   issues: {
     updateAvailable: null,
@@ -67,7 +65,6 @@ window.allamaPreviewFixtures = {
     models: [
       { name: 'Mistral Nemo 12B Q5_K_M', file: 'Mistral-Nemo-12B-Q5_K_M.gguf', port: 9932, state: 'файл не найден' }
     ],
-    connector: 'нужна синхронизация',
-    error: 'OpenCode недоступен: проверь путь к конфигурации.'
+    connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'needs-sync', lastError: 'Не удалось прочитать конфигурацию интеграции.' }]
   }
 };

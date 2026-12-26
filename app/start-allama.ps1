@@ -19,6 +19,32 @@ function Get-RegisteredModels {
     return @($registry.models | Sort-Object displayName)
 }
 
+function Get-ConnectorStates {
+    param([Parameter(Mandatory = $true)]$Registry)
+    $connectorRoot = Join-Path $ProjectRoot 'connectors'
+    $states = @()
+    foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | Sort-Object Name)) {
+        $manifestPath = Join-Path $directory.FullName 'connector.json'
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
+        $manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+        $id = [string]$manifest.id
+        if ($id -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid connector ID in $manifestPath" }
+        $stateProperty = $Registry.connectors.PSObject.Properties[$id]
+        $connectorState = if ($stateProperty) { $stateProperty.Value } else {
+            [pscustomobject]@{ enabled = [bool]$manifest.defaultEnabled; status = 'not-synced'; lastError = $null }
+        }
+        $displayName = if ([string]::IsNullOrWhiteSpace([string]$manifest.displayName)) { $id } else { [string]$manifest.displayName }
+        $states += [pscustomobject]@{
+            Id = $id
+            DisplayName = $displayName
+            Enabled = [bool]$connectorState.enabled
+            Status = [string]$connectorState.status
+            LastError = [string]$connectorState.lastError
+        }
+    }
+    return @($states | Sort-Object DisplayName)
+}
+
 function Write-UiSection {
     param([Parameter(Mandatory = $true)][string]$Title)
     Write-AllamaUiSection -Contract $UiContract -Title $Title
@@ -46,7 +72,7 @@ function Read-ModelSelection {
         Write-Host ''
         Write-UiSection $UiContract.screens.modelSelection.title
         Write-Host '  [!] Моделей пока нет.' -ForegroundColor Yellow
-        Write-Host '      Выбери [1], чтобы добавить существующий GGUF с диска.' -ForegroundColor Gray
+        Write-Host ("      Вернись на главный экран и выбери «{0}»." -f $UiContract.actions.addModel) -ForegroundColor Gray
         return $null
     }
     for ($i = 0; $i -lt $models.Count; $i++) {
@@ -91,14 +117,18 @@ function Show-Overview {
     elseif ($availableModels.Count -lt $models.Count) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} с доступными файлами; у остальных GGUF не найден" -f $availableModels.Count,$models.Count) }
     elseif (-not $engineReady) { Write-UiStatus -State 'info' -Text ("Модели: {0} из {1} с доступными файлами; выбери движок для запуска" -f $availableModels.Count,$models.Count) }
     else { Write-UiStatus -State 'ok' -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
-    $connector = $registry.connectors.PSObject.Properties['opencode'].Value
-    if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
-    elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
-    elseif ($connector.status -ceq 'needs-sync') {
-        Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация'
-        if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
+    $connectors = @(Get-ConnectorStates -Registry $registry)
+    $enabledConnectors = @($connectors | Where-Object { $_.Enabled })
+    $connectorsNeedingSync = @($enabledConnectors | Where-Object { $_.Status -ceq 'needs-sync' })
+    if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Коннекторы: ещё не настроены' }
+    elseif ($enabledConnectors.Count -eq 0) { Write-UiStatus -State 'off' -Text 'Коннекторы: все выключены' }
+    elseif ($connectorsNeedingSync.Count -gt 0) {
+        Write-UiStatus -State 'warn' -Text ("Коннекторы: нужна синхронизация ({0} из {1})" -f $connectorsNeedingSync.Count,$enabledConnectors.Count)
     }
-    else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
+    elseif (@($enabledConnectors | Where-Object { $_.Status -ne 'synced' }).Count -eq 0) {
+        Write-UiStatus -State 'ok' -Text ("Коннекторы: синхронизированы ({0})" -f $enabledConnectors.Count)
+    }
+    else { Write-UiStatus -State 'info' -Text ("Коннекторы: ожидают синхронизации ({0})" -f $enabledConnectors.Count) }
 }
 
 function Show-AppUpdateManager {
@@ -418,25 +448,29 @@ function Show-ModelManager {
 function Show-IntegrationManager {
     while ($true) {
         $registry = Get-Registry
-        $connector = $registry.connectors.PSObject.Properties['opencode'].Value
+        $connectors = @(Get-ConnectorStates -Registry $registry)
+        $canRepairOpenCode = @($connectors | Where-Object { $_.Id -ceq 'opencode' -and $_.Enabled }).Count -gt 0
         Clear-Host
         Write-UiSection $UiContract.screens.integrations.title
-        if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
-        elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
-        elseif ($connector.status -ceq 'needs-sync') {
-            Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация'
-            if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
-        } else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
+        if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Подключённые коннекторы не найдены.' }
+        foreach ($connector in $connectors) {
+            if (-not $connector.Enabled) { Write-UiStatus -State 'off' -Text ("{0}: выключен" -f $connector.DisplayName) }
+            elseif ($connector.Status -ceq 'synced') { Write-UiStatus -State 'ok' -Text ("{0}: синхронизирован" -f $connector.DisplayName) }
+            elseif ($connector.Status -ceq 'needs-sync') {
+                Write-UiStatus -State 'warn' -Text ("{0}: нужна синхронизация" -f $connector.DisplayName)
+                if ($connector.LastError) { Write-Host ("       Причина: {0}" -f $connector.LastError) -ForegroundColor DarkGray }
+            } else { Write-UiStatus -State 'info' -Text ("{0}: ещё не синхронизирован" -f $connector.DisplayName) }
+        }
         Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.syncOpenCode
-        Write-UiMenuItem '2' $UiContract.actions.repairOpenCodeProvider
+        Write-UiMenuItem '1' $UiContract.actions.syncConnectors
+        if ($canRepairOpenCode) { Write-UiMenuItem '2' $UiContract.actions.repairOpenCodeProvider }
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
-            '2' {
-                Write-Host '  Будет заменён только provider local; его текущие модели и настройки сохранятся в резервной копии.' -ForegroundColor Yellow
+            { $_ -eq '2' -and $canRepairOpenCode } {
+                Write-Host '  Будут восстановлены настройки интеграции OpenCode. Текущие настройки попадут в резервную копию.' -ForegroundColor Yellow
                 $confirmation = Read-UiChoice 'Введи RESET для продолжения (Enter — отмена)'
                 if ($confirmation -ceq 'RESET') {
                     & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot -RepairOpenCodeProvider
@@ -600,7 +634,7 @@ while ($true) {
     Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
     Write-UiSection $UiContract.homeSections.system
     Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
-    Write-UiMenuItem '5' $UiContract.actions.syncConnectors
+    Write-UiMenuItem '5' $UiContract.actions.manageIntegrations
     Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
     Write-UiMenuItem '0' $UiContract.actions.exit -Muted
     Write-Host ''

@@ -66,13 +66,11 @@ function Write-AllamaUiStatus {
         [Parameter(Mandatory = $true)][ValidateSet('ok','warn','off','info')][string]$State,
         [Parameter(Mandatory = $true)][string]$Text
     )
-    $stateStyle = switch ($State) {
-        'ok' { @{ marker = '[ok]'; tone = $Contract.tones.success.terminal } }
-        'warn' { @{ marker = '[!]'; tone = $Contract.tones.warning.terminal } }
-        'off' { @{ marker = '[off]'; tone = $Contract.tones.separator.terminal } }
-        default { @{ marker = '[i]'; tone = $Contract.tones.separator.terminal } }
-    }
-    Write-Host ((Get-AllamaUiIndent -Contract $Contract) + $stateStyle.marker + ' ') -NoNewline -ForegroundColor ([string]$stateStyle.tone)
+    $statusProperty = $Contract.statuses.PSObject.Properties[$State]
+    if (-not $statusProperty) { throw "UI status '$State' is missing from the shared contract." }
+    $toneProperty = $Contract.tones.PSObject.Properties[[string]$statusProperty.Value.tone]
+    if (-not $toneProperty) { throw "UI status '$State' references an unknown tone." }
+    Write-Host ((Get-AllamaUiIndent -Contract $Contract) + [string]$statusProperty.Value.marker + ' ') -NoNewline -ForegroundColor ([string]$toneProperty.Value.terminal)
     Write-Host $Text -ForegroundColor ([string]$Contract.tones.text.terminal)
 }
 

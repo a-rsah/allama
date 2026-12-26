@@ -55,6 +55,12 @@ window.allamaUiRenderer = {
     return this.line(contract, notice.marker, text, notice.tone);
   },
 
+  status(contract, state, text) {
+    const status = contract.statuses[state];
+    if (!status) throw new Error(`Unknown UI status: ${state}`);
+    return this.line(contract, status.marker, text, status.tone, 'dim');
+  },
+
   menuItem(contract, key, label, hint = '', muted = false) {
     const indent = this.indent(contract);
     const keyTone = muted ? 'separator' : 'action';

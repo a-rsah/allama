@@ -18,6 +18,12 @@ window.allamaUiContract = {
     "warning": { "terminal": "Yellow", "previewColor": "#f4d45c" },
     "error": { "terminal": "Red", "previewColor": "#ff7777" }
   },
+  "statuses": {
+    "ok": { "marker": "[ok]", "tone": "success" },
+    "warn": { "marker": "[!]", "tone": "warning" },
+    "off": { "marker": "[off]", "tone": "separator" },
+    "info": { "marker": "[i]", "tone": "separator" }
+  },
   "screens": {
     "home": { "navigationLabel": "Главный экран" },
     "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели и профили" },
@@ -25,11 +31,11 @@ window.allamaUiContract = {
     "profile": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Профиль модели" },
     "profileSettings": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Изменить профиль" },
     "serverSettings": { "title": "ПАРАМЕТРЫ LLAMA-SERVER", "navigationLabel": "Настройки llama-server" },
-    "engine": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Сборки движка" },
-    "engineVariants": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Выбор сборки" },
+    "engine": { "title": "ДВИЖОК", "navigationLabel": "Движок" },
+    "engineVariants": { "title": "ДВИЖОК", "navigationLabel": "Выбор сборки" },
     "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
     "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
-    "updates": { "title": "ОБНОВЛЕНИЯ ALLAMA", "navigationLabel": "Обновления Allama" }
+    "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление" }
   },
   "homeSections": {
     "models": "МОДЕЛИ",
@@ -49,9 +55,9 @@ window.allamaUiContract = {
     "addModel": "Добавить модель",
     "startModel": "Запустить модель",
     "modelsAndProfiles": "Модели и профили",
-    "manageEngineBuilds": "Сборки движка",
-    "syncConnectors": "Синхронизировать коннекторы",
-    "manageAppUpdates": "Обновления Allama",
+    "manageEngineBuilds": "Движок",
+    "manageIntegrations": "Интеграции",
+    "manageAppUpdates": "Обновление",
     "checkAppUpdates": "Проверить обновления",
     "toggleAutoUpdateCheck": "Автоматическая проверка обновлений",
     "exit": "Выход",
@@ -81,7 +87,7 @@ window.allamaUiContract = {
     "updateInstalledEngines": "Обновить установленные сборки",
     "selectActiveEngine": "Выбрать активную сборку",
     "showEngineDevices": "Показать устройства выбранной сборки",
-    "syncOpenCode": "Синхронизировать OpenCode",
-    "repairOpenCodeProvider": "Пересобрать provider Allama в OpenCode"
+    "syncConnectors": "Синхронизировать коннекторы",
+    "repairOpenCodeProvider": "Восстановить интеграцию OpenCode"
   }
 };

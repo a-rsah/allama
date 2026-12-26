@@ -37,32 +37,42 @@ function renderScreen(screen, fixture) {
     rows.push(...uiRenderer.brandHeader(contract));
     if (fixture.updateAvailable) rows.push(uiRenderer.notice(contract, 'updateAvailable', { version: fixture.updateAvailable }));
 
-    rows.push(line(fixture.engine ? '[ok]' : '[!]', `Движок: ${fixture.engine || 'не выбран'}`, fixture.engine ? 'green' : 'yellow', 'dim'));
+    rows.push(uiRenderer.status(contract, fixture.engine ? 'ok' : 'warn', `Движок: ${fixture.engine || 'не выбран'}`));
     const availableModels = fixture.models.filter(model => model.state === 'доступна').length;
-    let modelMarker = '[i]';
-    let modelTone = 'dim';
+    let modelStatus = 'info';
     let modelSummary = 'пока нет зарегистрированных GGUF';
     if (fixture.models.length > 0) {
       if (availableModels < fixture.models.length) {
-        modelMarker = '[!]';
-        modelTone = 'yellow';
+        modelStatus = 'warn';
         modelSummary = fixture.engine
           ? `${availableModels} из ${fixture.models.length} готовы к запуску; проверь остальные GGUF`
           : `${availableModels} из ${fixture.models.length} с доступными файлами; у остальных GGUF не найден`;
       } else if (fixture.engine) {
-        modelMarker = '[ok]';
-        modelTone = 'green';
+        modelStatus = 'ok';
         modelSummary = `${availableModels} из ${fixture.models.length} готовы к запуску`;
       } else {
         modelSummary = `${availableModels} из ${fixture.models.length} с доступными файлами; выбери движок`;
       }
     }
-    rows.push(line(modelMarker, `Модели: ${modelSummary}`, modelTone, 'dim'));
+    rows.push(uiRenderer.status(contract, modelStatus, `Модели: ${modelSummary}`));
 
-    const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
-    const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
-    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
-    if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
+    const enabledConnectors = fixture.connectors.filter(connector => connector.enabled);
+    const needsSync = enabledConnectors.filter(connector => connector.status === 'needs-sync');
+    let connectorStatus = 'info';
+    let connectorSummary = 'Коннекторы: ещё не настроены';
+    if (enabledConnectors.length) {
+      if (needsSync.length) {
+        connectorStatus = 'warn';
+        connectorSummary = `Коннекторы: нужна синхронизация (${needsSync.length} из ${enabledConnectors.length})`;
+      } else if (enabledConnectors.every(connector => connector.status === 'synced')) {
+        connectorStatus = 'ok';
+        connectorSummary = `Коннекторы: синхронизированы (${enabledConnectors.length})`;
+      } else connectorSummary = `Коннекторы: ожидают синхронизации (${enabledConnectors.length})`;
+    } else if (fixture.connectors.length) {
+      connectorStatus = 'off';
+      connectorSummary = 'Коннекторы: все выключены';
+    }
+    rows.push(uiRenderer.status(contract, connectorStatus, connectorSummary));
 
     rows.push(
       '',
@@ -73,7 +83,7 @@ function renderScreen(screen, fixture) {
       '',
       ...uiRenderer.sectionHeading(contract, contract.homeSections.system),
       menu('4', contract.actions.manageEngineBuilds),
-      menu('5', contract.actions.syncConnectors),
+      menu('5', contract.actions.manageIntegrations),
       menu('6', contract.actions.manageAppUpdates),
       menu('0', contract.actions.exit, '', true),
       '',
@@ -97,9 +107,8 @@ function renderScreen(screen, fixture) {
   } else if (screen === 'modelSelection') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.modelSelection.title));
     if (!fixture.models.length) {
-      rows.push(line('[!]', 'Моделей пока нет.', 'yellow', 'dim'));
-      rows.push(line('', 'Выбери [1], чтобы добавить модель.', 'dim'));
-      rows.push('', menu('1', contract.actions.addModel));
+      rows.push(uiRenderer.status(contract, 'warn', 'Моделей пока нет.'));
+      rows.push(line('', `Вернись на главный экран и выбери «${contract.actions.addModel}».`, 'dim'));
     } else {
       fixture.models.forEach((model, index) => {
         const state = model.state === 'доступна' ? '[доступна]' : '[файл не найден]';
@@ -197,21 +206,26 @@ function renderScreen(screen, fixture) {
     rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
   } else if (screen === 'integrations') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.integrations.title));
-    const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
-    const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
-    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
-    if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
-    rows.push('', menu('1', contract.actions.syncOpenCode), menu('2', contract.actions.repairOpenCodeProvider), menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
+    if (!fixture.connectors.length) rows.push(uiRenderer.status(contract, 'info', 'Подключённые коннекторы не найдены.'));
+    fixture.connectors.forEach(connector => {
+      const state = !connector.enabled ? 'off' : connector.status === 'synced' ? 'ok' : connector.status === 'needs-sync' ? 'warn' : 'info';
+      const statusText = !connector.enabled ? `${connector.name}: выключен` : connector.status === 'synced' ? `${connector.name}: синхронизирован` : connector.status === 'needs-sync' ? `${connector.name}: нужна синхронизация` : `${connector.name}: ещё не синхронизирован`;
+      rows.push(uiRenderer.status(contract, state, statusText));
+      if (connector.lastError) rows.push(line('', `Причина: ${connector.lastError}`, 'dim'));
+    });
+    rows.push('', menu('1', contract.actions.syncConnectors));
+    if (fixture.connectors.some(connector => connector.id === 'opencode' && connector.enabled)) rows.push(menu('2', contract.actions.repairOpenCodeProvider));
+    rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
   } else if (screen === 'updates') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.updates.title));
     if (fixture.updateAvailable) {
-      rows.push(line('[!]', `Доступна версия ${fixture.updateAvailable}.`, 'yellow', 'dim'));
+      rows.push(uiRenderer.status(contract, 'warn', `Доступна версия ${fixture.updateAvailable}.`));
       rows.push(line('', `Релиз: ${fixture.updateReleaseUrl}`, 'dim'));
     } else if (fixture.updateCheckState === 'error') {
-      rows.push(line('[!]', 'Не удалось получить актуальный статус обновлений.', 'yellow', 'dim'));
+      rows.push(uiRenderer.status(contract, 'warn', 'Не удалось получить актуальный статус обновлений.'));
       if (fixture.updateError) rows.push(line('', `Причина: ${fixture.updateError}`, 'dim'));
     } else {
-      rows.push(line('[i]', `Установлена последняя проверенная версия ${contract.version}.`, 'dim'));
+      rows.push(uiRenderer.status(contract, 'info', `Установлена последняя проверенная версия ${contract.version}.`));
     }
     rows.push(line('', `Последняя проверка: ${fixture.updateChecked || 'ещё не выполнялась'}`, 'dim'));
     rows.push(
