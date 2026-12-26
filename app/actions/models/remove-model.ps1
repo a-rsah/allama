@@ -35,5 +35,5 @@ if (-not $Confirm) {
 }
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $Model.id })
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
-& (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
+& (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host "  [ok] Профиль удалён: $($Model.displayName). GGUF-файлы не изменены." -ForegroundColor Green

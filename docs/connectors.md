@@ -1,6 +1,6 @@
 # Контракт коннекторов
 
-Коннекторы — адаптеры, синхронизирующие зарегистрированные профили Allama с внешними приложениями. Общий coordinator находится в `app/actions/sync-connectors.ps1`; реализация и `connector.json` — в `connectors/<id>/`.
+Коннекторы — адаптеры, синхронизирующие зарегистрированные профили Allama с внешними приложениями. Общий coordinator находится в `app/actions/connectors/sync-connectors.ps1`; реализация и `connector.json` — в `connectors/<id>/`.
 
 ## Манифест и операции
 

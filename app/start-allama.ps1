@@ -127,7 +127,7 @@ function Get-EngineState {
         Write-Host ''
         Write-Host '  [..] Проверяю каталог сборок llama.cpp...' -ForegroundColor Cyan
         try {
-            & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
+            & (Join-Path $PSScriptRoot 'actions\engines\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
             $registry = Get-Registry
             $script:EngineCatalogNotice = 'Каталог сборок обновлён.'
             $script:EngineCatalogNoticeTone = 'Green'
@@ -198,7 +198,7 @@ function Show-InstalledEngineManager {
         $choice = Read-UiChoice 'Выбери действие'
         if ($choice -eq '0') { return }
         if ($choice -eq $updateChoice) {
-            & (Join-Path $PSScriptRoot 'actions\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
+            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
         } elseif ($selectChoice -and $choice -eq $selectChoice) {
             for ($i = 0; $i -lt $installed.Count; $i++) {
                 $isSelected = $installed[$i].variantId -ceq $registry.engineBuilds.selectedVariantId
@@ -211,7 +211,7 @@ function Show-InstalledEngineManager {
             if ($answer) {
                 $number = 0
                 if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $installed.Count) { throw 'Такой установленной сборки нет.' }
-                & (Join-Path $PSScriptRoot 'actions\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $installed[$number - 1].variantId
+                & (Join-Path $PSScriptRoot 'actions\engines\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $installed[$number - 1].variantId
             }
         } elseif ($deviceChoice -and $choice -eq $deviceChoice) {
             $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
@@ -274,7 +274,7 @@ function Show-EngineManager {
                     continue
                 }
                 $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — назад)'
-                if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
+                if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\engines\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
             }
             '2' { Show-InstalledEngineManager }
             '0' { return }
@@ -309,11 +309,11 @@ function Show-ModelActions {
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId }
+            '1' { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId }
             '2' { Update-ModelProfile -ModelId $ModelId }
             '3' { Update-ModelServerSettings -ModelId $ModelId }
             '4' {
-                & (Join-Path $PSScriptRoot 'actions\remove-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId
+                & (Join-Path $PSScriptRoot 'actions\models\remove-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId
                 $remainingModel = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
                 if (-not $remainingModel) { return }
             }
@@ -352,7 +352,7 @@ function Show-ModelManager {
         $number = 0
         if (-not [int]::TryParse($choice,[ref]$number)) { Write-Host '  [!] Выбери номер из меню.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
         if ($number -eq ($models.Count + 1)) {
-            & (Join-Path $PSScriptRoot 'actions\register-model.ps1') -ProjectRoot $ProjectRoot
+            & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot
             Write-Host ''
             [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
             continue
@@ -380,7 +380,7 @@ function Show-IntegrationManager {
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
+            '1' { & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
             '0' { return }
             default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }
@@ -456,7 +456,7 @@ function Update-ModelProfile {
         }
         if ($update.Count -gt 2) {
             try {
-                & (Join-Path $PSScriptRoot 'actions\update-model.ps1') @update
+                & (Join-Path $PSScriptRoot 'actions\models\update-model.ps1') @update
                 Write-Host ''
                 [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
             }
@@ -520,7 +520,7 @@ function Update-ModelServerSettings {
         }
         $value = Read-UiChoice $prompt
         if (-not $value) { continue }
-        & (Join-Path $PSScriptRoot 'actions\update-model-server-settings.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id -Setting $setting -Value $value
+        & (Join-Path $PSScriptRoot 'actions\models\update-model-server-settings.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id -Setting $setting -Value $value
         Write-Host ''
         [void](Read-UiChoice 'Нажми Enter, чтобы вернуться к параметрам')
     }
@@ -542,8 +542,8 @@ while ($true) {
     $choice = Read-UiChoice 'Выбери действие'
     try {
         switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\register-model.ps1') -ProjectRoot $ProjectRoot }
-            '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
+            '1' { & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot }
+            '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
             '3' { Show-ModelManager }
             '4' { Show-EngineManager }
             '5' { Show-IntegrationManager }

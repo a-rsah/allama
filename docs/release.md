@@ -1,9 +1,9 @@
 # Подготовка portable-релиза
 
-Из корня checkout запусти:
+Сборщик находится в `tools/`, вне portable payload. Из корня checkout запусти:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\new-portable-release.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\new-portable-release.ps1
 ```
 
 Для версионного артефакта укажи отдельный путь, например `-OutputPath .\release\Allama-v0.2.5.zip`. Скрипт рядом создаст `.sha256`; не перезаписывай уже опубликованный архив.

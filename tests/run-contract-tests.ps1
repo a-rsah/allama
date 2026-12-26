@@ -21,7 +21,7 @@ function Assert-Throws {
 $scriptFiles = @(
     Get-ChildItem (Join-Path $sourceRoot 'app') -Recurse -File -Include *.ps1,*.psm1
     Get-ChildItem (Join-Path $sourceRoot 'connectors') -Recurse -File -Include *.ps1,*.psm1
-    Get-Item (Join-Path $sourceRoot 'new-portable-release.ps1')
+    Get-Item (Join-Path $sourceRoot 'tools/new-portable-release.ps1')
     Get-Item (Join-Path $sourceRoot 'tests\run-contract-tests.ps1')
 )
 foreach ($scriptFile in $scriptFiles) {
@@ -44,7 +44,7 @@ $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('allama-contract-' + [guid]::N
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
 try {
     $archivePath = Join-Path $testRoot 'portable.zip'
-    & (Join-Path $sourceRoot 'new-portable-release.ps1') -ProjectRoot $sourceRoot -OutputPath $archivePath
+    & (Join-Path $sourceRoot 'tools/new-portable-release.ps1') -ProjectRoot $sourceRoot -OutputPath $archivePath
     $archive = [IO.Compression.ZipFile]::OpenRead($archivePath)
     try { $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) }
     finally { $archive.Dispose() }
@@ -52,10 +52,10 @@ try {
     Assert-True ($entries -contains 'start.cmd') 'Allama is at ZIP root'
     Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
-    Assert-True ($entries -contains 'app/actions/update-model-server-settings.ps1') 'Server settings editor is packaged'
+    Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
-    $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|engines|models|\.git)(/|$)|\.gguf($|\.)' })
-    Assert-True ($forbiddenEntries.Count -eq 0) 'Documentation, tests, local data, and models are excluded'
+    $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|\.git)(/|$)|^(engines|models)(/|$)|\.gguf($|\.)' })
+    Assert-True ($forbiddenEntries.Count -eq 0) 'Checkout docs, tests, and root data, engine, and model folders are excluded'
     $unexpectedEntries = @($entries | Where-Object { $_ -notmatch '^(start\.cmd|app/|connectors/)' })
     Assert-True ($unexpectedEntries.Count -eq 0) 'Archive has no enclosing directory or unrelated files'
 
@@ -166,7 +166,7 @@ try {
     Write-AllamaRegistry -Paths $paths -Registry $registry
     $modelPath = Join-Path $fixtureRoot 'single-model.gguf'
     [IO.File]::WriteAllBytes($modelPath,[byte[]](0x47,0x47,0x55,0x46,0x01,0x02))
-    & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $modelPath -Family 'Contract' -ParameterCount '7B' -Quantization 'Q4_K_M'
+    & (Join-Path $portableRoot 'app\actions\models\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $modelPath -Family 'Contract' -ParameterCount '7B' -Quantization 'Q4_K_M'
     $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.family -ceq 'Contract' }) | Select-Object -First 1
     Assert-True ($null -ne $model) 'Registration stores a model profile'
@@ -192,13 +192,13 @@ try {
     Assert-True ($cpuArgs -contains '--kv-offload') 'Default server arguments include enabled KV offload'
     Assert-True ($cpuArgs -contains '--jinja') 'Default server arguments include Jinja'
     Assert-True (-not ($cpuArgs -contains '--metrics')) 'Metrics are not enabled by default'
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting KvOffload -Value off
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Fit -Value off
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Metrics -Value on
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Jinja -Value off
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting CacheTypeK -Value q4_0
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting FlashAttention -Value off
-    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Parallel -Value 2
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting KvOffload -Value off
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Fit -Value off
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Metrics -Value on
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Jinja -Value off
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting CacheTypeK -Value q4_0
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting FlashAttention -Value off
+    & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Parallel -Value 2
     $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     $customArgs = @(New-AllamaServerArguments -Model $model -Backend 'cpu')
@@ -213,28 +213,28 @@ try {
     Assert-True (Test-Path -LiteralPath $modelPath) 'Registration leaves the source model in place'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'models'))) 'Registration does not create an app-local models directory'
 
-    & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath (Join-Path $fixtureRoot 'split-00002-of-00002.gguf') -Family 'Split' -ParameterCount '3B' -Quantization 'Q5_K_M'
+    & (Join-Path $portableRoot 'app\actions\models\register-model.ps1') -ProjectRoot $portableRoot -SourcePath (Join-Path $fixtureRoot 'split-00002-of-00002.gguf') -Family 'Split' -ParameterCount '3B' -Quantization 'Q5_K_M'
     $registry = Read-AllamaRegistry -Paths $paths
     $splitModel = @($registry.models | Where-Object { $_.family -ceq 'Split' }) | Select-Object -First 1
     Assert-Equal $splitModel.files.Count 2 'Registration stores every split GGUF segment'
     Assert-Equal ([IO.Path]::GetFileName($splitModel.primaryPath)) 'split-00001-of-00002.gguf' 'Registration uses the first split segment as primary'
-    & (Join-Path $portableRoot 'app\actions\remove-model.ps1') -ProjectRoot $portableRoot -ModelId $splitModel.id -Confirm
+    & (Join-Path $portableRoot 'app\actions\models\remove-model.ps1') -ProjectRoot $portableRoot -ModelId $splitModel.id -Confirm
     Assert-True (Test-Path -LiteralPath (Join-Path $fixtureRoot 'split-00001-of-00002.gguf')) 'Removing a profile keeps split GGUF files on disk'
     Assert-True (Test-Path -LiteralPath (Join-Path $fixtureRoot 'split-00002-of-00002.gguf')) 'Removing a profile keeps every GGUF segment on disk'
 
-    & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -DisplayName 'Contract renamed' -OutputLimit 4096 -Reasoning off
+    & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -DisplayName 'Contract renamed' -OutputLimit 4096 -Reasoning off
     $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     Assert-Equal $model.displayName 'Contract renamed' 'Model display name update is saved'
     Assert-Equal $model.outputLimit 4096 'Model output limit update is saved'
     Assert-Equal $model.reasoning 'off' 'Model reasoning update is saved'
-    & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -ApiAlias 'contract-local' -Port 9942
+    & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -ApiAlias 'contract-local' -Port 9942
     $registry = Read-AllamaRegistry -Paths $paths
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     Assert-Equal $model.apiAlias 'contract-local' 'API alias can be configured'
     Assert-Equal $model.port 9942 'Server port can be configured'
     $registeredCount = $registry.models.Count
-    Assert-Throws { & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
+    Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
     $afterRejectedUpdate = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedUpdate.models).Count) $registeredCount 'Rejected model path update leaves the registry unchanged'
 
@@ -299,7 +299,7 @@ try {
     $registeredCount = @(Read-AllamaRegistry -Paths $paths).models.Count
     $badModelPath = Join-Path $fixtureRoot 'not-gguf.gguf'
     [IO.File]::WriteAllBytes($badModelPath,[byte[]](0x00,0x01,0x02,0x03))
-    Assert-Throws { & (Join-Path $portableRoot 'app\actions\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $badModelPath -Family 'Bad' -ParameterCount '1B' -Quantization 'Q4' } 'Invalid GGUF header is rejected'
+    Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $badModelPath -Family 'Bad' -ParameterCount '1B' -Quantization 'Q4' } 'Invalid GGUF header is rejected'
     $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'
 

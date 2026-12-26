@@ -113,7 +113,7 @@ $entry = [pscustomobject]@{
 }
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and (-not $existing -or $_.id -cne $existing.id) }) + @($entry)
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
-& (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
+& (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
 Write-Host "  [ok] Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green
 Write-Host "  GGUF оставлен по исходному пути: $($entry.primaryPath)" -ForegroundColor Gray

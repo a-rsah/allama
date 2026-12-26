@@ -12,24 +12,30 @@ Allama — минималистичное portable-приложение для W
 
 Новые файлы кода проекта используют `lower-kebab-case`: строчные буквы и дефисы (`start-allama.ps1`, `allama-state.psm1`, `add-engine-build.ps1`). Это относится к PowerShell, командным файлам и тестам. Исключения — имена, обязательные для инструментов, например `AGENTS.md` и `README.md`. Имена JSON-ключей используют `camelCase`; ID вариантов и моделей — стабильные строчные ID из букв, цифр, точек, подчёркиваний и дефисов.
 
-## Структура portable-приложения
+## Структура checkout и portable-приложения
 
 ```text
 start.cmd
-new-portable-release.ps1
 README.md
 AGENTS.md
+tools/                      # инструменты checkout, вне portable ZIP
+  new-portable-release.ps1
 app/
   start-allama.ps1
   actions/
-    register-model.ps1
-    update-model.ps1
-    remove-model.ps1
-    refresh-engine-catalog.ps1
-    add-engine-build.ps1
-    update-engine-build.ps1
-    select-engine-build.ps1
-    sync-connectors.ps1
+    models/
+      register-model.ps1
+      update-model.ps1
+      remove-model.ps1
+      start-model.ps1
+      update-model-server-settings.ps1
+    engines/
+      refresh-engine-catalog.ps1
+      add-engine-build.ps1
+      update-engine-build.ps1
+      select-engine-build.ps1
+    connectors/
+      sync-connectors.ps1
   lib/
     allama-state.psm1
     allama-engine-catalog.psm1

@@ -10,14 +10,14 @@ $portableRoot = Join-Path $testRoot 'portable app with spaces'
 New-Item -ItemType Directory -Path $portableRoot -Force | Out-Null
 try {
     [IO.Compression.ZipFile]::ExtractToDirectory($archiveFullPath,$portableRoot)
-    & (Join-Path $portableRoot 'app\actions\refresh-engine-catalog.ps1') -ProjectRoot $portableRoot
+    & (Join-Path $portableRoot 'app\actions\engines\refresh-engine-catalog.ps1') -ProjectRoot $portableRoot
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $registry = Read-AllamaRegistry -Paths $paths
     $cpuVariant = @($registry.engineCatalog.variants | Where-Object { $_.variantId -ceq 'win-x64-cpu' }) | Select-Object -First 1
     if (-not $cpuVariant -or -not $cpuVariant.installable) { throw 'Official CPU variant is missing or not installable in the latest stable catalog.' }
 
-    & (Join-Path $portableRoot 'app\actions\add-engine-build.ps1') -ProjectRoot $portableRoot -VariantId $cpuVariant.variantId
+    & (Join-Path $portableRoot 'app\actions\engines\add-engine-build.ps1') -ProjectRoot $portableRoot -VariantId $cpuVariant.variantId
     $registry = Read-AllamaRegistry -Paths $paths
     $installedCpu = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq 'win-x64-cpu' }) | Select-Object -First 1
     if (-not $installedCpu) { throw 'CPU variant was not recorded as installed.' }

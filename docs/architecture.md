@@ -6,7 +6,7 @@
 
 - `start.cmd` передаёт управление `app/start-allama.ps1` относительно каталога приложения.
 - `app/start-allama.ps1` содержит минимальное консольное меню и вызывает actions.
-- `app/actions/` реализует операции регистрации/редактирования/удаления модели, каталог/установку/выбор/обновление движка, запуск и синхронизацию.
+- `app/actions/models/`, `app/actions/engines/` и `app/actions/connectors/` разделяют операции по моделям, сборкам движка и интеграциям.
 - `app/lib/allama-state.psm1` определяет пути, начальный реестр, проверку схемы и атомарную запись.
 - `app/lib/allama-engine-catalog.psm1` читает stable release, связанный build tag, варианты assets и проверяет загружаемые архивы.
 - `connectors/<id>/connector.json` описывает адаптер; `sync-connectors.ps1` вызывает его операции.
@@ -33,6 +33,6 @@
 
 ## Portable и релиз
 
-Runtime state, engine downloads, staging, backups и атомарные temp-файлы находятся под portable root. Production actions не используют OS temp как fallback. `new-portable-release.ps1` собирает явный manifest в ZIP без обёртки; README и `docs/` исключены.
+Runtime state, engine downloads, staging, backups и атомарные temp-файлы находятся под portable root. Production actions не используют OS temp как fallback. `tools/new-portable-release.ps1` собирает явный manifest в ZIP без обёртки; README и `docs/` исключены.
 
 `docs/index.md` — вход в проектные документы. Архитектурные изменения фиксируются в `docs/decisions/`.

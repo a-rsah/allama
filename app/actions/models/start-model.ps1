@@ -55,7 +55,7 @@ try {
     if (-not $Properties -or $Properties.default_generation_settings.n_ctx -le 0) { throw 'llama-server не сообщил подобранный контекст через /props.' }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
     Write-Host "  [ok] Сервер готов. Контекст: $ActualContext токенов." -ForegroundColor Green
-    & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
+    & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
     $ServerProcess.WaitForExit()
     exit $ServerProcess.ExitCode
 } finally {

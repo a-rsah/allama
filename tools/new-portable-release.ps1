@@ -1,6 +1,6 @@
 param(
-    [string]$ProjectRoot = (Resolve-Path $PSScriptRoot).Path,
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'release\Allama.zip')
+    [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
+    [string]$OutputPath = (Join-Path (Join-Path $PSScriptRoot '..') 'release\Allama.zip')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,16 +9,16 @@ $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $ReleaseFiles = @(
     'start.cmd',
     'app/start-allama.ps1',
-    'app/actions/register-model.ps1',
-    'app/actions/remove-model.ps1',
-    'app/actions/start-model.ps1',
-    'app/actions/update-model.ps1',
-    'app/actions/update-model-server-settings.ps1',
-    'app/actions/refresh-engine-catalog.ps1',
-    'app/actions/add-engine-build.ps1',
-    'app/actions/update-engine-build.ps1',
-    'app/actions/select-engine-build.ps1',
-    'app/actions/sync-connectors.ps1',
+    'app/actions/models/register-model.ps1',
+    'app/actions/models/remove-model.ps1',
+    'app/actions/models/start-model.ps1',
+    'app/actions/models/update-model.ps1',
+    'app/actions/models/update-model-server-settings.ps1',
+    'app/actions/engines/refresh-engine-catalog.ps1',
+    'app/actions/engines/add-engine-build.ps1',
+    'app/actions/engines/update-engine-build.ps1',
+    'app/actions/engines/select-engine-build.ps1',
+    'app/actions/connectors/sync-connectors.ps1',
     'app/lib/allama-state.psm1',
     'app/lib/allama-engine-catalog.psm1',
     'connectors/opencode/connector.json',

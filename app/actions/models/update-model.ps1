@@ -44,6 +44,6 @@ if ($PSBoundParameters.ContainsKey('Port')) {
     $Model.port = [int]$Port
 }
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
-& (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot
+& (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
 Write-Host "  [ok] Профиль обновлён: $($Model.displayName)." -ForegroundColor Green
