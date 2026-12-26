@@ -301,10 +301,10 @@ function Assert-AllamaRegistry {
 
     $installedIds = @{}
     foreach ($build in @($Registry.engineBuilds.installed)) {
-        if ([string]::IsNullOrWhiteSpace([string]$build.variantId)) { throw 'Installed engine has no variant ID.' }
+        if ([string]$build.variantId -notmatch '^win-x64-[a-z0-9][a-z0-9._-]*$') { throw "Invalid installed engine variant ID: $($build.variantId)" }
         if ($installedIds.ContainsKey([string]$build.variantId)) { throw "Duplicate installed engine variant: $($build.variantId)" }
         $installedIds[[string]$build.variantId] = $true
-        if ([IO.Path]::GetFileName([string]$build.relativePath) -cne [string]$build.relativePath) { throw "Invalid installed engine path: $($build.relativePath)" }
+        if ([string]$build.relativePath -cne [string]$build.variantId) { throw "Invalid installed engine path: $($build.relativePath)" }
     }
     if ($Registry.engineBuilds.selectedVariantId -and -not $installedIds.ContainsKey([string]$Registry.engineBuilds.selectedVariantId)) {
         throw 'Selected engine variant is not installed.'
@@ -330,6 +330,15 @@ function Write-AllamaRegistry {
     Write-AllamaJsonAtomic -Path $Paths.Registry -Value $Registry
 }
 
+function Assert-GGUFHeader {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $header = New-Object byte[] 4
+    $stream = [IO.File]::OpenRead($Path)
+    try { $bytesRead = $stream.Read($header,0,$header.Length) } finally { $stream.Dispose() }
+    if ($bytesRead -ne 4 -or [Text.Encoding]::ASCII.GetString($header) -cne 'GGUF') { throw "Файл не содержит заголовок GGUF: $Path" }
+}
+
 function Get-GGUFSegmentSet {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$SourcePath)
@@ -339,7 +348,7 @@ function Get-GGUFSegmentSet {
     $source = Get-Item -LiteralPath $resolvedPath
     $baseName = [IO.Path]::GetFileNameWithoutExtension($source.Name)
     $split = [regex]::Match($baseName,'^(?<prefix>.+)-(?<part>\d{5})-of-(?<count>\d{5})$')
-    if (-not $split.Success) { return @($source) }
+    if (-not $split.Success) { Assert-GGUFHeader -Path $resolvedPath; return @($source) }
     $count = [int]$split.Groups['count'].Value
     if ($count -lt 1) { throw 'GGUF split count must be greater than zero.' }
     $pattern = '^' + [regex]::Escape($split.Groups['prefix'].Value) + '-(?<part>\d{5})-of-' + $split.Groups['count'].Value + '\.gguf$'
@@ -350,6 +359,7 @@ function Get-GGUFSegmentSet {
         throw "GGUF split must contain every segment from 00001-of-$('{0:D5}' -f $count) through $('{0:D5}' -f $count)."
     }
     if ($resolvedPath -notin @($files.FullName)) { throw 'Selected GGUF file does not belong to the discovered segment set.' }
+    foreach ($file in $files) { Assert-GGUFHeader -Path $file.FullName }
     return $files
 }
 

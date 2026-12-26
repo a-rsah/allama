@@ -1,5 +1,5 @@
 param(
-    [string]$ArchivePath = (Join-Path (Join-Path $PSScriptRoot '..\release') 'Allama-v0.2.2.zip')
+    [string]$ArchivePath = (Join-Path (Join-Path $PSScriptRoot '..\release') 'Allama.zip')
 )
 
 $ErrorActionPreference = 'Stop'

@@ -110,6 +110,11 @@ try {
     $badSelection = ConvertFrom-Json (ConvertTo-Json $registry -Depth 100)
     $badSelection.engineBuilds.selectedVariantId = 'win-x64-cpu'
     Assert-Throws { Assert-AllamaRegistry -Registry $badSelection } 'A selected but uninstalled engine is rejected'
+    foreach ($unsafePath in @('..','other-build','..\outside')) {
+        $badBuild = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
+        $badBuild.engineBuilds.installed = @([pscustomobject]@{ variantId = 'win-x64-cpu'; relativePath = $unsafePath })
+        Assert-Throws { Assert-AllamaRegistry -Registry $badBuild } "Installed engine path '$unsafePath' cannot escape or redirect the variant directory"
+    }
 
     Import-Module (Join-Path $portableRoot 'app\lib\allama-engine-catalog.psm1') -Force
     $engineModule = Get-Module allama-engine-catalog
@@ -171,6 +176,9 @@ try {
     [IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'gap-00001-of-00003.gguf'),[byte[]](0x47,0x47,0x55,0x46))
     [IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'gap-00003-of-00003.gguf'),[byte[]](0x47,0x47,0x55,0x46))
     Assert-Throws { Get-GGUFSegmentSet -SourcePath (Join-Path $fixtureRoot 'gap-00001-of-00003.gguf') } 'Incomplete split GGUF set is rejected'
+    [IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'broken-00001-of-00002.gguf'),[byte[]](0x47,0x47,0x55,0x46))
+    [IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'broken-00002-of-00002.gguf'),[byte[]](0x00,0x01,0x02,0x03))
+    Assert-Throws { Get-GGUFSegmentSet -SourcePath (Join-Path $fixtureRoot 'broken-00001-of-00002.gguf') } 'A split GGUF with an invalid later segment is rejected'
 
     $registry.connectors.opencode.enabled = $false
     Write-AllamaRegistry -Paths $paths -Registry $registry
@@ -247,6 +255,10 @@ try {
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
     $afterRejectedUpdate = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedUpdate.models).Count) $registeredCount 'Rejected model path update leaves the registry unchanged'
+    $badModelPath = Join-Path $fixtureRoot 'not-gguf.gguf'
+    [IO.File]::WriteAllBytes($badModelPath,[byte[]](0x00,0x01,0x02,0x03))
+    Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath $badModelPath } 'A model cannot be rebound to a file without a GGUF header'
+    Assert-Equal (@((Read-AllamaRegistry -Paths $paths).models)[0].primaryPath) $model.primaryPath 'Rejected rebind preserves the previous GGUF path'
 
     $configPath = Join-Path $testRoot 'OpenCode config with spaces\opencode.json'
     $config = [pscustomobject]@{
@@ -307,8 +319,6 @@ try {
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 4 'An invalid OpenCode config is backed up before recovery'
 
     $registeredCount = @(Read-AllamaRegistry -Paths $paths).models.Count
-    $badModelPath = Join-Path $fixtureRoot 'not-gguf.gguf'
-    [IO.File]::WriteAllBytes($badModelPath,[byte[]](0x00,0x01,0x02,0x03))
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\register-model.ps1') -ProjectRoot $portableRoot -SourcePath $badModelPath -Family 'Bad' -ParameterCount '1B' -Quantization 'Q4' } 'Invalid GGUF header is rejected'
     $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'

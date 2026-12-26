@@ -7,20 +7,20 @@ powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\tests\run-cont
 pwsh -NoLogo -NoProfile -File .\tests\run-contract-tests.ps1
 ```
 
-Suite проверяет синтаксис в обоих поддерживаемых движках PowerShell, единый JSON-формат, начальный реестр и отказ на неподдерживаемой схеме, одиночные и split GGUF, регистрацию/редактирование/удаление профиля, построение аргументов llama-server и персональные параметры запуска, владение и идемпотентность OpenCode, размещение backups, flat ZIP и checksum. Доступ к GitHub, установку движков и GPU-инференс проверяют отдельно на релизной машине.
+Запусти suite обеими командами: каждый запуск проверяет синтаксис и поведение в своей версии PowerShell. Проверяются JSON-формат, начальный реестр и отказ на неподдерживаемой схеме, границы каталогов установленных сборок, одиночные и split GGUF, регистрация и повторная привязка только валидного GGUF, параметры запуска, владение и идемпотентность OpenCode, backups, flat ZIP и checksum. Доступ к GitHub, установку движков и GPU-инференс проверяют отдельно на релизной машине.
 
 Запускай контрактную проверку и под Windows PowerShell 5.1: она также ловит ошибки чтения PowerShell-исходников с русским текстом.
 
 Сценарии `fresh`, `ready` и `issues` для предпросмотра хранятся отдельно в `tests/fixtures/ui-scenarios.js`. Они не входят в portable ZIP. Версия, заголовки экранов, общие подписи действий и разделитель берутся из `app/ui/allama-ui-contract.js`; контрактная проверка подтверждает, что приложение читает контракт и кладёт его в ZIP.
 
-Для live-проверки официального stable feed и реального CPU-архива запусти из checkout:
+Для live-проверки официального stable feed и реального CPU-архива сначала собери `release/Allama.zip` по [инструкции выпуска](release.md), затем запусти из checkout:
 
 ```powershell
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\tests\run-live-engine-check.ps1
 pwsh -NoLogo -NoProfile -File .\tests\run-live-engine-check.ps1
 ```
 
-Live-check скачивает CPU-вариант из связанного stable build, проверяет SHA-256, устанавливает его в распакованную временную копию, затем запускает `llama-server.exe --version` и `--list-devices`. Нужны сеть и место для архива; сценарий не меняет рабочую установку Allama.
+Если проверяешь версионный ZIP, передай его через `-ArchivePath`. Live-check скачивает CPU-вариант из связанного stable build, проверяет SHA-256, устанавливает его в распакованную временную копию, затем запускает `llama-server.exe --version` и `--list-devices`. Нужны сеть и место для архива; сценарий не меняет рабочую установку Allama.
 
 ## Ручная приёмка
 

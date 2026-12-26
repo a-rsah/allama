@@ -25,10 +25,6 @@ if (-not $SourcePath) {
 }
 if (-not $SourcePath) { throw 'Файл модели не выбран.' }
 $SourcePath = (Resolve-Path -LiteralPath $SourcePath -ErrorAction Stop).Path
-$header = New-Object byte[] 4
-$stream = [IO.File]::OpenRead($SourcePath)
-try { $bytesRead = $stream.Read($header,0,4) } finally { $stream.Dispose() }
-if ($bytesRead -ne 4 -or [Text.Encoding]::ASCII.GetString($header) -cne 'GGUF') { throw 'Файл не содержит заголовок GGUF.' }
 $sourceFiles = @(Get-GGUFSegmentSet -SourcePath $SourcePath | Sort-Object Name)
 $primaryPath = [IO.Path]::GetFullPath($sourceFiles[0].FullName)
 
