@@ -17,7 +17,7 @@ function Get-LocalAIPaths {
 
 function New-LocalAIRegistry {
     return [pscustomobject]@{
-        schemaVersion = 1
+        schemaVersion = 2
         engineCatalog = [pscustomobject]@{ stableTag = $null; buildTag = $null; checkedAt = $null; variants = @() }
         engineBuilds = [pscustomobject]@{ selectedVariantId = $null; installed = @() }
         models = @()
@@ -26,6 +26,51 @@ function New-LocalAIRegistry {
         }
         preferences = [pscustomobject]@{ defaultOutputLimit = 8192; defaultReasoning = 'auto'; maximumContext = 4096 }
     }
+}
+
+function New-LocalAIServerOptions {
+    return [pscustomobject]@{
+        gpuLayers = 'auto'
+        kvOffload = $true
+        cacheTypeK = 'q8_0'
+        cacheTypeV = 'q8_0'
+        fit = $true
+        fitTarget = 1024
+        fitContext = 4096
+        parallel = 1
+        jinja = $true
+        flashAttention = 'auto'
+        metrics = $false
+    }
+}
+
+function Get-LocalAIServerOptions {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Model)
+
+    $saved = $Model.PSObject.Properties['serverOptions']
+    if (-not $saved -or $null -eq $saved.Value -or $saved.Value -isnot [pscustomobject]) { throw "Model '$($Model.id)' has no serverOptions object." }
+    return $saved.Value
+}
+
+function New-LocalAIServerArguments {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Model,[Parameter(Mandatory = $true)][string]$Backend)
+
+    $options = Get-LocalAIServerOptions -Model $Model
+    $gpuLayers = if ($options.gpuLayers -ceq 'auto') { if ($Backend -ceq 'cpu') { '0' } else { 'all' } } else { [string]$options.gpuLayers }
+    if ($Backend -ceq 'cpu' -and ($gpuLayers -ceq 'all' -or [int]$gpuLayers -gt 0)) { throw 'Для CPU-сборки GPU layers должны быть auto или 0.' }
+    $arguments = @('-m',[string]$Model.primaryPath,'--alias',[string]$Model.apiAlias,'--n-gpu-layers',$gpuLayers)
+    $arguments += if ($options.kvOffload) { '--kv-offload' } else { '--no-kv-offload' }
+    $arguments += @('--cache-type-k',[string]$options.cacheTypeK,'--cache-type-v',[string]$options.cacheTypeV)
+    $arguments += @('--fit',$(if ($options.fit) { 'on' } else { 'off' }))
+    $arguments += @('--fit-target',[string]$options.fitTarget,'--fit-ctx',[string]$options.fitContext)
+    $arguments += @('--parallel',[string]$options.parallel)
+    $arguments += if ($options.jinja) { '--jinja' } else { '--no-jinja' }
+    $arguments += @('--reasoning',[string]$Model.reasoning,'--flash-attn',[string]$options.flashAttention)
+    if ($options.metrics) { $arguments += '--metrics' }
+    $arguments += @('--host','127.0.0.1','--port',[string]$Model.port)
+    return $arguments
 }
 
 function Test-LocalAIWritableDirectory {
@@ -41,6 +86,81 @@ function Test-LocalAIWritableDirectory {
     }
 }
 
+function ConvertTo-LocalAIJson {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Value,[int]$Depth = 100)
+
+    $compactJson = ConvertTo-Json -InputObject $Value -Depth $Depth -Compress
+    $builder = New-Object Text.StringBuilder
+    $indent = 0
+    $insideString = $false
+    $escaped = $false
+
+    for ($index = 0; $index -lt $compactJson.Length; $index++) {
+        $character = $compactJson[$index]
+        if ($insideString) {
+            [void]$builder.Append($character)
+            if ($escaped) { $escaped = $false }
+            elseif ($character -ceq '\') { $escaped = $true }
+            elseif ($character -ceq '"') { $insideString = $false }
+            continue
+        }
+
+        switch -CaseSensitive ($character) {
+            '"' {
+                $insideString = $true
+                [void]$builder.Append($character)
+                break
+            }
+            '{' {
+                [void]$builder.Append($character)
+                $indent++
+                if ($compactJson[$index + 1] -cne '}') {
+                    [void]$builder.Append("`n")
+                    [void]$builder.Append((' ' * ($indent * 2)))
+                }
+                break
+            }
+            '[' {
+                [void]$builder.Append($character)
+                $indent++
+                if ($compactJson[$index + 1] -cne ']') {
+                    [void]$builder.Append("`n")
+                    [void]$builder.Append((' ' * ($indent * 2)))
+                }
+                break
+            }
+            '}' {
+                if ($compactJson[$index - 1] -cne '{') {
+                    $indent--
+                    [void]$builder.Append("`n")
+                    [void]$builder.Append((' ' * ($indent * 2)))
+                } else { $indent-- }
+                [void]$builder.Append($character)
+                break
+            }
+            ']' {
+                if ($compactJson[$index - 1] -cne '[') {
+                    $indent--
+                    [void]$builder.Append("`n")
+                    [void]$builder.Append((' ' * ($indent * 2)))
+                } else { $indent-- }
+                [void]$builder.Append($character)
+                break
+            }
+            ',' {
+                [void]$builder.Append($character)
+                [void]$builder.Append("`n")
+                [void]$builder.Append((' ' * ($indent * 2)))
+                break
+            }
+            ':' { [void]$builder.Append(': '); break }
+            default { [void]$builder.Append($character) }
+        }
+    }
+    return $builder.ToString()
+}
+
 function Initialize-LocalAIState {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
@@ -52,7 +172,12 @@ function Initialize-LocalAIState {
     if (-not (Test-Path -LiteralPath $paths.Registry -PathType Leaf)) {
         Write-LocalAIJsonAtomic -Path $paths.Registry -Value (New-LocalAIRegistry)
     }
-    $null = Read-LocalAIRegistry -Paths $paths
+    $registry = Read-LocalAIRegistry -Paths $paths
+    $existingJson = Get-Content -LiteralPath $paths.Registry -Encoding UTF8 -Raw
+    $formattedJson = ConvertTo-LocalAIJson -Value $registry
+    if ($existingJson -cne $formattedJson) {
+        Write-LocalAIJsonAtomic -Path $paths.Registry -Value $registry
+    }
     return $paths
 }
 
@@ -65,7 +190,7 @@ function Write-LocalAIJsonAtomic {
     $temporaryPath = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.tmp.' + [guid]::NewGuid().ToString('N'))
     $replacementBackupPath = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.replace-backup.' + [guid]::NewGuid().ToString('N'))
     try {
-        $json = ConvertTo-Json -InputObject $Value -Depth 100
+        $json = ConvertTo-LocalAIJson -Value $Value
         $null = $json | ConvertFrom-Json -ErrorAction Stop
         [IO.File]::WriteAllText($temporaryPath,$json,[Text.UTF8Encoding]::new($false))
         if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -112,7 +237,7 @@ function Assert-LocalAIRegistry {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$Registry)
 
-    if ($Registry.schemaVersion -ne 1) { throw "Unsupported registry schema version: $($Registry.schemaVersion)" }
+    if ($Registry.schemaVersion -ne 2) { throw "Версия схемы реестра $($Registry.schemaVersion) не поддерживается. Ожидается версия 2; состояние создаётся с нуля без миграции." }
     if ($null -eq $Registry.engineCatalog -or $null -eq $Registry.engineBuilds -or $null -eq $Registry.models -or $null -eq $Registry.connectors) {
         throw 'Registry is missing a required top-level section.'
     }
@@ -123,6 +248,7 @@ function Assert-LocalAIRegistry {
     if (-not [int]::TryParse([string]$Registry.preferences.maximumContext,[ref]$maximumContext) -or $maximumContext -lt 1) { throw 'Registry has an invalid maximum context.' }
 
     $modelIds = @{}
+    $apiAliases = @{}
     $ports = @{}
     foreach ($model in @($Registry.models)) {
         if ([string]$model.id -notmatch '^[a-z0-9][a-z0-9._-]*$') { throw "Invalid model ID: $($model.id)" }
@@ -130,6 +256,9 @@ function Assert-LocalAIRegistry {
         $modelIds[[string]$model.id] = $true
         if ([string]::IsNullOrWhiteSpace([string]$model.displayName)) { throw "Model '$($model.id)' has no display name." }
         if ([string]::IsNullOrWhiteSpace([string]$model.apiAlias)) { throw "Model '$($model.id)' has no API alias." }
+        if ([string]$model.apiAlias -notmatch '^[a-z0-9][a-z0-9._-]{0,127}$') { throw "Model '$($model.id)' has an invalid API alias." }
+        if ($apiAliases.ContainsKey([string]$model.apiAlias)) { throw "Duplicate API alias: $($model.apiAlias)" }
+        $apiAliases[[string]$model.apiAlias] = $true
         $port = 0
         if (-not [int]::TryParse([string]$model.port,[ref]$port) -or $port -lt 1024 -or $port -gt 65535) { throw "Model '$($model.id)' has an invalid local port." }
         if ($ports.ContainsKey([string]$port)) { throw "Duplicate local model port: $port" }
@@ -143,6 +272,23 @@ function Assert-LocalAIRegistry {
             if (-not [IO.Path]::IsPathRooted($file) -or [IO.Path]::GetExtension($file) -ine '.gguf') { throw "Model '$($model.id)' contains an invalid absolute GGUF path: $file" }
         }
         if ([string]$model.primaryPath -notin $files) { throw "Model '$($model.id)' primary path is absent from its file list." }
+        $serverOptionsProperty = $model.PSObject.Properties['serverOptions']
+        if (-not $serverOptionsProperty -or $null -eq $serverOptionsProperty.Value -or $serverOptionsProperty.Value -isnot [pscustomobject]) { throw "Model '$($model.id)' requires a serverOptions JSON object." }
+        if ($serverOptionsProperty) {
+            $serverOptions = $serverOptionsProperty.Value
+            if ([string]$serverOptions.gpuLayers -notmatch '^(?i:auto|all|\d{1,4})$') { throw "Model '$($model.id)' has an invalid GPU layer setting." }
+            foreach ($cacheTypeName in @('cacheTypeK','cacheTypeV')) {
+                if ([string]$serverOptions.$cacheTypeName -notmatch '^(?i:f32|f16|bf16|f8_e4m3|q8_0|q4_0|q4_1|iq4_nl|q5_0|q5_1)$') { throw "Model '$($model.id)' has an invalid $cacheTypeName setting." }
+            }
+            foreach ($booleanName in @('kvOffload','fit','jinja','metrics')) {
+                if ($serverOptions.$booleanName -isnot [bool]) { throw "Model '$($model.id)' has an invalid $booleanName setting." }
+            }
+            foreach ($numberName in @('fitTarget','fitContext','parallel')) {
+                $number = 0
+                if (-not [int]::TryParse([string]$serverOptions.$numberName,[ref]$number) -or $number -lt 1 -or $number -gt 1048576) { throw "Model '$($model.id)' has an invalid $numberName setting." }
+            }
+            if ([string]$serverOptions.flashAttention -notmatch '^(?i:auto|on|off)$') { throw "Model '$($model.id)' has an invalid flashAttention setting." }
+        }
     }
 
     $variantIds = @{}
@@ -207,4 +353,4 @@ function Get-GGUFSegmentSet {
     return $files
 }
 
-Export-ModuleMember -Function Get-LocalAIPaths,New-LocalAIRegistry,Initialize-LocalAIState,Read-LocalAIRegistry,Write-LocalAIRegistry,Write-LocalAIJsonAtomic,Invoke-LocalAIExecutable,Get-GGUFSegmentSet,Assert-LocalAIRegistry
+Export-ModuleMember -Function Get-LocalAIPaths,New-LocalAIRegistry,New-LocalAIServerOptions,Get-LocalAIServerOptions,New-LocalAIServerArguments,ConvertTo-LocalAIJson,Initialize-LocalAIState,Read-LocalAIRegistry,Write-LocalAIRegistry,Write-LocalAIJsonAtomic,Invoke-LocalAIExecutable,Get-GGUFSegmentSet,Assert-LocalAIRegistry

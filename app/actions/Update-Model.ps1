@@ -4,7 +4,9 @@
     [string]$DisplayName,
     [Nullable[int]]$OutputLimit,
     [string]$Reasoning,
-    [string]$PrimaryPath
+    [string]$PrimaryPath,
+    [string]$ApiAlias,
+    [Nullable[int]]$Port
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +32,16 @@ if ($PSBoundParameters.ContainsKey('PrimaryPath')) {
     $sourceFiles = @(Get-GGUFSegmentSet -SourcePath $PrimaryPath | Sort-Object Name)
     $Model.primaryPath = [IO.Path]::GetFullPath($sourceFiles[0].FullName)
     $Model.files = @($sourceFiles | ForEach-Object { [IO.Path]::GetFullPath($_.FullName) })
+}
+if ($PSBoundParameters.ContainsKey('ApiAlias')) {
+    if ($ApiAlias -notmatch '^[a-z0-9][a-z0-9._-]{0,127}$') { throw 'API alias must use lowercase letters, digits, dot, underscore, and hyphen.' }
+    if (@($Registry.models | Where-Object { $_.id -cne $Model.id -and $_.apiAlias -ceq $ApiAlias }).Count -gt 0) { throw "API alias '$ApiAlias' is already used by another model." }
+    $Model.apiAlias = $ApiAlias
+}
+if ($PSBoundParameters.ContainsKey('Port')) {
+    if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Порт должен быть в диапазоне 1024–65535.' }
+    if (@($Registry.models | Where-Object { $_.id -cne $Model.id -and [int]$_.port -eq $Port }).Count -gt 0) { throw "Порт $Port уже назначен другой модели." }
+    $Model.port = [int]$Port
 }
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot

@@ -13,6 +13,7 @@ $ReleaseFiles = @(
     'app/actions/remove-model.ps1',
     'app/actions/start-model.ps1',
     'app/actions/update-model.ps1',
+    'app/actions/update-model-server-settings.ps1',
     'app/actions/refresh-engine-catalog.ps1',
     'app/actions/add-engine-build.ps1',
     'app/actions/update-engine-build.ps1',

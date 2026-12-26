@@ -24,8 +24,8 @@ if ($ModelConfig.limit.PSObject.Properties['context']) { $ModelConfig.limit.cont
 else { Add-Member -InputObject $ModelConfig.limit -MemberType NoteProperty -Name 'context' -Value $ContextSize }
 if ($ModelConfig.limit.PSObject.Properties['output']) { $ModelConfig.limit.output = $OutputLimit }
 else { Add-Member -InputObject $ModelConfig.limit -MemberType NoteProperty -Name 'output' -Value $OutputLimit }
-$candidateJson = ConvertTo-Json -InputObject $Config -Depth 100
-$previousJson = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop | ConvertTo-Json -Depth 100
+$candidateJson = ConvertTo-LocalAIJson -Value $Config
+$previousJson = ConvertTo-LocalAIJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
 if ($previousJson -cne $candidateJson) {
     $backupDirectory = Join-Path $Paths.Backups 'opencode'
     New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null

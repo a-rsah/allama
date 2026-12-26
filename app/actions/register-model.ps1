@@ -104,11 +104,12 @@ $entry = [pscustomobject]@{
     displayName = if ($existing) { [string]$existing.displayName } else { $displayName }
     primaryPath = $primaryPath
     files = @($sourceFiles | ForEach-Object { [IO.Path]::GetFullPath($_.FullName) })
-    apiAlias = $modelId
+    apiAlias = if ($existing -and $existing.apiAlias) { [string]$existing.apiAlias } else { $modelId }
     port = $port
     outputLimit = if ($existing) { [int]$existing.outputLimit } else { [int]$Registry.preferences.defaultOutputLimit }
     reasoning = if ($existing) { [string]$existing.reasoning } else { [string]$Registry.preferences.defaultReasoning }
     modalities = if ($existing) { @($existing.modalities) } else { @('text') }
+    serverOptions = if ($existing) { Get-LocalAIServerOptions -Model $existing } else { New-LocalAIServerOptions }
 }
 $Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and (-not $existing -or $_.id -cne $existing.id) }) + @($entry)
 Write-LocalAIRegistry -Paths $Paths -Registry $Registry

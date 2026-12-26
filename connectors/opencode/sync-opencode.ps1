@@ -35,6 +35,8 @@ foreach ($model in $CurrentModels) {
 foreach ($baseId in @($idGroups.Keys)) {
     $group = @($idGroups[$baseId] | Sort-Object primaryPath)
     foreach ($model in $group) {
+        $previousId = [string]$model.id
+        $previousAlias = [string]$model.apiAlias
         $newId = $baseId
         if ($group.Count -gt 1) {
             $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
@@ -43,7 +45,7 @@ foreach ($baseId in @($idGroups.Keys)) {
             $newId = "$baseId-$suffix"
         }
         $model.id = $newId
-        $model.apiAlias = $newId
+        if (-not $previousAlias -or $previousAlias -ceq $previousId) { $model.apiAlias = $newId }
     }
 }
 $Registry.models = @($CurrentModels)
@@ -123,11 +125,11 @@ foreach ($model in $CurrentModels) {
     Set-ObjectProperty -Object $provider.models -Name ([string]$model.id) -Value (New-OpenCodeModel -Model $model)
 }
 
-$candidateJson = ConvertTo-Json -InputObject $Config -Depth 100
+$candidateJson = ConvertTo-LocalAIJson -Value $Config
 $null = $candidateJson | ConvertFrom-Json -ErrorAction Stop
 $changed = $true
 if ($configExisted -and -not $configNeedsRecovery) {
-    $previousJson = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop | ConvertTo-Json -Depth 100
+    $previousJson = ConvertTo-LocalAIJson -Value (Get-Content -LiteralPath $ConfigPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop)
     $changed = $previousJson -cne $candidateJson
 }
 if ($changed) {

@@ -220,11 +220,19 @@ function Update-ModelProfile {
     Write-UiSection ("Профиль: {0}" -f $model.displayName)
     Write-Host '  Enter оставляет текущее значение.' -ForegroundColor DarkGray
     $name = Read-UiChoice "Имя (Enter: $($model.displayName))"
+    $alias = Read-UiChoice "API alias (Enter: $($model.apiAlias))"
+    $port = Read-UiChoice "Порт 1024–65535 (Enter: $($model.port))"
     $output = Read-UiChoice "Лимит вывода (Enter: $($model.outputLimit))"
     $reasoning = Read-UiChoice "Reasoning auto/on/off (Enter: $($model.reasoning))"
     $path = Read-UiChoice 'Путь к GGUF (Enter: оставить текущий)'
     $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
     if ($name) { $update.DisplayName = $name }
+    if ($alias) { $update.ApiAlias = $alias }
+    if ($port) {
+        $portValue = 0
+        if ([int]::TryParse($port,[ref]$portValue)) { $update.Port = $portValue }
+        else { Write-Host 'Порт оставлен без изменений: нужно целое число.' -ForegroundColor Yellow }
+    }
     if ($output) {
         $value = 0
         if ([int]::TryParse($output,[ref]$value) -and $value -gt 0) { $update.OutputLimit = $value }
@@ -235,6 +243,61 @@ function Update-ModelProfile {
     if ($path) { $update.PrimaryPath = $path }
     if ($update.Count -gt 2) { & (Join-Path $PSScriptRoot 'actions\update-model.ps1') @update }
     else { Write-Host 'Изменений нет.' -ForegroundColor DarkGray }
+}
+
+function Update-ModelServerSettings {
+    $model = Read-ModelSelection
+    if (-not $model) { return }
+    while ($true) {
+        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+        $options = Get-LocalAIServerOptions -Model $model
+        Clear-Host
+        Write-UiSection ("Параметры llama-server: {0}" -f $model.displayName)
+        Write-Host '  Enter у параметра возвращает в главное меню.' -ForegroundColor DarkGray
+        Write-UiMenuItem '1' 'GPU layers' "текущее: $($options.gpuLayers); auto зависит от сборки"
+        $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
+        $fitState = if ($options.fit) { 'включён' } else { 'выключен' }
+        $jinjaState = if ($options.jinja) { 'включены' } else { 'выключены' }
+        $metricsState = if ($options.metrics) { 'включены' } else { 'выключены' }
+        Write-UiMenuItem '2' 'KV offload' $kvState
+        Write-UiMenuItem '3' 'Тип K-кэша' "текущее: $($options.cacheTypeK)"
+        Write-UiMenuItem '4' 'Тип V-кэша' "текущее: $($options.cacheTypeV)"
+        Write-UiMenuItem '5' 'Автоподбор памяти (fit)' $fitState
+        Write-UiMenuItem '6' 'Цель автоподбора' "текущее: $($options.fitTarget) MiB"
+        Write-UiMenuItem '7' 'Минимум контекста для fit' "текущее: $($options.fitContext) токенов"
+        Write-UiMenuItem '8' 'Параллельные слоты' "текущее: $($options.parallel)"
+        Write-UiMenuItem '9' 'Jinja шаблоны' $jinjaState
+        Write-UiMenuItem '10' 'Flash attention' "текущее: $($options.flashAttention)"
+        Write-UiMenuItem '11' 'Метрики' $metricsState
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери параметр'
+        if ($choice -eq '0' -or -not $choice) { return }
+        $setting = switch ($choice) {
+            '1' { 'GpuLayers' } '2' { 'KvOffload' } '3' { 'CacheTypeK' } '4' { 'CacheTypeV' }
+            '5' { 'Fit' } '6' { 'FitTarget' } '7' { 'FitContext' } '8' { 'Parallel' }
+            '9' { 'Jinja' } '10' { 'FlashAttention' } '11' { 'Metrics' }
+            default { $null }
+        }
+        if (-not $setting) { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow; continue }
+        $prompt = switch ($setting) {
+            'GpuLayers' { 'Значение: auto, all или число (Enter — отмена)' }
+            { $_ -in @('KvOffload','Fit','Jinja','Metrics') } { 'Значение: on или off (Enter — отмена)' }
+            { $_ -in @('CacheTypeK','CacheTypeV') } { 'Тип кэша (Enter — отмена)' }
+            { $_ -in @('FitTarget','FitContext','Parallel') } { 'Положительное целое число (Enter — отмена)' }
+            'FlashAttention' { 'Значение: auto, on или off (Enter — отмена)' }
+        }
+        Write-Host ''
+        if ($setting -in @('CacheTypeK','CacheTypeV')) {
+            Write-Host '  Допустимо: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1.' -ForegroundColor Gray
+            Write-Host '             iq4_nl, q5_0, q5_1.' -ForegroundColor Gray
+        }
+        $value = Read-UiChoice $prompt
+        if (-not $value) { continue }
+        & (Join-Path $PSScriptRoot 'actions\update-model-server-settings.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id -Setting $setting -Value $value
+        Write-Host ''
+        [void](Read-UiChoice 'Нажми Enter, чтобы вернуться к параметрам')
+    }
 }
 
 while ($true) {
@@ -248,6 +311,8 @@ while ($true) {
     Write-UiMenuItem '5' 'Управлять сборками llama.cpp'
     Write-UiSection 'Интеграции'
     Write-UiMenuItem '6' 'Синхронизировать приложения' 'OpenCode'
+    Write-UiSection 'Параметры'
+    Write-UiMenuItem '7' 'Настроить llama-server' 'параметры выбранной модели'
     Write-UiSection 'Сеанс'
     Write-UiMenuItem '0' 'Выход' -Muted
     Write-Host ''
@@ -258,6 +323,7 @@ while ($true) {
             '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
             '3' { Update-ModelProfile }
             '4' { & (Join-Path $PSScriptRoot 'actions\remove-model.ps1') -ProjectRoot $ProjectRoot }
+            '7' { Update-ModelServerSettings }
             '5' { Show-EngineManager }
             '6' { & (Join-Path $PSScriptRoot 'actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
             '0' { return }

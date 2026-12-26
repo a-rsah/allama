@@ -26,31 +26,18 @@ if ($ExistingListener) {
     $OwnerIds = ($ExistingListener.OwningProcess | Sort-Object -Unique) -join ', '
     throw "Порт $Port уже занят процессом $OwnerIds. Останови его и повтори запуск."
 }
-$gpuLayers = if ($Build.backend -ceq 'cpu') { '0' } else { 'all' }
-$Arguments = @(
-    '-m', [string]$Model.primaryPath,
-    '--alias', [string]$Model.apiAlias,
-    '--n-gpu-layers', $gpuLayers,
-    '--kv-offload',
-    '--cache-type-k', 'q8_0',
-    '--cache-type-v', 'q8_0',
-    '--fit', 'on',
-    '--fit-target', '1024',
-    '--fit-ctx', '4096',
-    '--parallel', '1',
-    '--jinja',
-    '--reasoning', [string]$Model.reasoning,
-    '--flash-attn', 'auto',
-    '--metrics',
-    '--host', '127.0.0.1',
-    '--port', "$Port"
-)
+$ServerOptions = Get-LocalAIServerOptions -Model $Model
+$Arguments = New-LocalAIServerArguments -Model $Model -Backend $Build.backend
 Write-Host ''
 Write-Host '  +-- ЗАПУСК МОДЕЛИ ----------------------------------------+' -ForegroundColor DarkCyan
 Write-Host "  Модель   : $($Model.displayName)" -ForegroundColor White
 Write-Host "  Сборка   : $($Build.displayName) · $($Build.stableTag) (build $($Build.buildTag))" -ForegroundColor Gray
-Write-Host '  Контекст : авто, максимум 4096 токенов' -ForegroundColor Gray
+if ($ServerOptions.fit) { Write-Host ("  Контекст : авто, минимум {0} токенов" -f $ServerOptions.fitContext) -ForegroundColor Gray }
+else { Write-Host '  Контекст : fit выключен, значение задаёт движок и модель' -ForegroundColor Gray }
 Write-Host "  API      : http://127.0.0.1:$Port/v1" -ForegroundColor Cyan
+$fitState = if ($ServerOptions.fit) { 'вкл' } else { 'выкл' }
+$kvState = if ($ServerOptions.kvOffload) { 'вкл' } else { 'выкл' }
+Write-Host ("  GPU layers: {0} · fit {1} · KV offload {2}" -f $ServerOptions.gpuLayers,$fitState,$kvState) -ForegroundColor DarkGray
 
 $ArgumentLine = ($Arguments | ForEach-Object {
     if ($_ -match '[\s"]') { '"' + $_.Replace('"','\"') + '"' } else { $_ }

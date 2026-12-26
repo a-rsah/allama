@@ -52,6 +52,7 @@ try {
     Assert-True ($entries -contains 'start.cmd') 'Launcher is at ZIP root'
     Assert-True ($entries -contains 'app/start-local-ai.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/local-ai-state.psm1') 'State module is packaged'
+    Assert-True ($entries -contains 'app/actions/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|engines|models|\.git)(/|$)|\.gguf($|\.)' })
     Assert-True ($forbiddenEntries.Count -eq 0) 'Documentation, tests, local data, and models are excluded'
@@ -72,15 +73,30 @@ try {
     Assert-True (Test-Path -LiteralPath $paths.Engines -PathType Container) 'Engine directory is created inside the application'
 
     $registry = Read-LocalAIRegistry -Paths $paths
-    Assert-Equal $registry.schemaVersion 1 'Fresh registry uses schema version 1'
+    Assert-Equal $registry.schemaVersion 2 'Fresh registry uses schema version 2'
     Assert-Equal $registry.preferences.defaultOutputLimit 8192 'Fresh registry has the default output limit'
     Assert-Equal $registry.preferences.defaultReasoning 'auto' 'Fresh registry has automatic reasoning by default'
+    $formattedFixture = ConvertTo-LocalAIJson -Value ([pscustomobject]@{ top = [pscustomobject]@{ inner = 1 } })
+    $expectedFormattedFixture = @('{','  "top": {','    "inner": 1','  }','}') -join "`n"
+    Assert-Equal $formattedFixture $expectedFormattedFixture 'JSON formatter uses stable two-space indentation in both PowerShell versions'
+    $escapedFixture = ConvertTo-LocalAIJson -Value ([pscustomobject]@{ text = 'quote " and slash \ plus } ]'; empty = @() })
+    $null = $escapedFixture | ConvertFrom-Json -ErrorAction Stop
+    Assert-True ($escapedFixture.Contains('  "empty": []')) 'JSON formatter keeps empty arrays compact'
+    Assert-True ($escapedFixture.Contains('quote \" and slash \\ plus } ]')) 'JSON formatter preserves braces and escapes inside strings'
+    [IO.File]::WriteAllText($paths.Registry,(ConvertTo-Json -InputObject $registry -Depth 100),[Text.UTF8Encoding]::new($false))
+    $null = Initialize-LocalAIState -ProjectRoot $portableRoot
+    $normalizedRegistryJson = Get-Content -LiteralPath $paths.Registry -Encoding UTF8 -Raw
+    Assert-True ($normalizedRegistryJson.Contains("`n  `"schemaVersion`": 2,")) 'Existing registry is normalized to two-space JSON formatting'
+    Assert-True (-not $normalizedRegistryJson.Contains('"schemaVersion":  1')) 'Registry JSON has no spaced value alignment'
     $nativeEcho = Invoke-LocalAIExecutable -FilePath $env:ComSpec -Arguments @('/c','echo contract')
     Assert-Equal $nativeEcho.ExitCode 0 'Native executable helper returns a successful exit code'
     Assert-True ($nativeEcho.Output -contains 'contract') 'Native executable helper captures stdout'
     $nativeFailure = Invoke-LocalAIExecutable -FilePath $env:ComSpec -Arguments @('/c','exit 7')
     Assert-Equal $nativeFailure.ExitCode 7 'Native executable helper preserves a failure exit code'
     Assert-Throws { Assert-LocalAIRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
+    $previousSchema = ConvertFrom-Json (ConvertTo-LocalAIJson -Value $registry)
+    $previousSchema.schemaVersion = 1
+    Assert-Throws { Assert-LocalAIRegistry -Registry $previousSchema } 'Previous schema version is rejected without migration'
     $badSelection = ConvertFrom-Json (ConvertTo-Json $registry -Depth 100)
     $badSelection.engineBuilds.selectedVariantId = 'win-x64-cpu'
     Assert-Throws { Assert-LocalAIRegistry -Registry $badSelection } 'A selected but uninstalled engine is rejected'
@@ -156,6 +172,44 @@ try {
     Assert-True ($null -ne $model) 'Registration stores a model profile'
     Assert-Equal $model.id 'contract-7b-q4_k_m' 'New model ID is readable and based on model details'
     Assert-Equal $model.files[0] ([IO.Path]::GetFullPath($modelPath)) 'Registration stores the external absolute GGUF path'
+    Assert-Equal $model.serverOptions.gpuLayers 'auto' 'New profiles use automatic GPU layer selection by default'
+    Assert-True $model.serverOptions.kvOffload 'KV offload is enabled by default'
+    Assert-Equal $model.serverOptions.cacheTypeK 'q8_0' 'K cache defaults to q8_0'
+    Assert-Equal $model.serverOptions.cacheTypeV 'q8_0' 'V cache defaults to q8_0'
+    Assert-True $model.serverOptions.fit 'Automatic fit is enabled by default'
+    Assert-True (-not $model.serverOptions.metrics) 'Metrics are opt-in by default'
+    Assert-Equal $model.serverOptions.parallel 1 'Parallel slots default to one'
+    $profileWithoutOptions = ConvertFrom-Json (ConvertTo-LocalAIJson -Value $registry)
+    $missingOptionsModelPath = [IO.Path]::GetFullPath((Join-Path $testRoot 'missing-options.gguf'))
+    $profileWithoutOptions.models = @([pscustomobject]@{
+        id = 'broken-model'; displayName = 'Broken'; apiAlias = 'broken'; port = 9932; reasoning = 'auto'
+        primaryPath = $missingOptionsModelPath; files = @($missingOptionsModelPath); outputLimit = 8192
+    })
+    Assert-Throws { Assert-LocalAIRegistry -Registry $profileWithoutOptions } 'Profiles without required serverOptions are rejected instead of migrated'
+    $cpuArgs = @(New-LocalAIServerArguments -Model $model -Backend 'cpu')
+    Assert-Equal $cpuArgs[($cpuArgs.IndexOf('--n-gpu-layers') + 1)] '0' 'Auto GPU layers resolve to zero on CPU'
+    Assert-True ($cpuArgs -contains 'on') 'Default server arguments enable automatic fit'
+    Assert-True ($cpuArgs -contains '--kv-offload') 'Default server arguments include enabled KV offload'
+    Assert-True ($cpuArgs -contains '--jinja') 'Default server arguments include Jinja'
+    Assert-True (-not ($cpuArgs -contains '--metrics')) 'Metrics are not enabled by default'
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting KvOffload -Value off
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Fit -Value off
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Metrics -Value on
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Jinja -Value off
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting CacheTypeK -Value q4_0
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting FlashAttention -Value off
+    & (Join-Path $portableRoot 'app\actions\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Parallel -Value 2
+    $registry = Read-LocalAIRegistry -Paths $paths
+    $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+    $customArgs = @(New-LocalAIServerArguments -Model $model -Backend 'cpu')
+    Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--fit') + 1)] 'off' 'Disabled fit is explicitly passed to the server'
+    Assert-True ($customArgs -contains '--no-kv-offload') 'Disabled KV offload is explicitly passed to the server'
+    Assert-True ($customArgs -contains '--metrics') 'Metrics can be enabled in the profile'
+    Assert-True ($customArgs -contains '--no-jinja') 'Disabled Jinja is explicitly passed to the server'
+    Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--cache-type-k') + 1)] 'q4_0' 'Custom K cache type is passed to the server'
+    Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--flash-attn') + 1)] 'off' 'Custom flash attention mode is passed to the server'
+    Assert-Equal $customArgs[([Array]::IndexOf($customArgs,'--parallel') + 1)] '2' 'Custom parallel slot count is passed to the server'
+    Assert-Throws { New-LocalAIServerArguments -Model $model -Backend 'cpu' | Out-Null; $model.serverOptions.gpuLayers = 'all'; New-LocalAIServerArguments -Model $model -Backend 'cpu' | Out-Null } 'GPU-only layer settings are rejected for CPU builds'
     Assert-True (Test-Path -LiteralPath $modelPath) 'Registration leaves the source model in place'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'models'))) 'Registration does not create an app-local models directory'
 
@@ -174,6 +228,11 @@ try {
     Assert-Equal $model.displayName 'Contract renamed' 'Model display name update is saved'
     Assert-Equal $model.outputLimit 4096 'Model output limit update is saved'
     Assert-Equal $model.reasoning 'off' 'Model reasoning update is saved'
+    & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -ApiAlias 'contract-local' -Port 9942
+    $registry = Read-LocalAIRegistry -Paths $paths
+    $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+    Assert-Equal $model.apiAlias 'contract-local' 'API alias can be configured'
+    Assert-Equal $model.port 9942 'Server port can be configured'
     $registeredCount = $registry.models.Count
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
     $afterRejectedUpdate = Read-LocalAIRegistry -Paths $paths
@@ -207,7 +266,7 @@ try {
     Assert-True ($null -ne $config.providers.local.models.PSObject.Properties[$model.id]) 'Registered model is projected to OpenCode'
     Assert-Equal $config.providers.local.name 'Local' 'OpenCode provider has a short readable name'
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.name 'Contract renamed' 'OpenCode model name remains human readable after profile edits'
-    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.modelID $model.id 'OpenCode API alias matches the readable model ID'
+    Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.modelID 'contract-local' 'OpenCode preserves the configured API alias'
     Assert-Equal $config.providers.local.models.PSObject.Properties[$model.id].Value.limit.output 4096 'OpenCode projection uses the model output limit'
     Assert-Equal $config.providers.localai.settings.preserved 'yes' 'Existing provider settings are preserved'
     Assert-Equal $config.providers.remote.models.'same-alias'.limit.context 777 'Other provider alias collision is not changed'
