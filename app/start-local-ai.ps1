@@ -86,9 +86,10 @@ function Show-Overview {
         $missingFiles -eq 0
     })
     if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Модели: пока нет зарегистрированных GGUF' }
-    elseif (-not $engineReady) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} с доступными файлами; движок не готов" -f $availableModels.Count,$models.Count) }
-    elseif ($availableModels.Count -eq $models.Count) { Write-UiStatus -State 'ok' -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
-    else { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} готовы; у остальных недоступны файлы GGUF" -f $availableModels.Count,$models.Count) }
+    elseif ($availableModels.Count -lt $models.Count -and $engineReady) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} готовы к запуску; проверь остальные GGUF" -f $availableModels.Count,$models.Count) }
+    elseif ($availableModels.Count -lt $models.Count) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} с доступными файлами; у остальных GGUF не найден" -f $availableModels.Count,$models.Count) }
+    elseif (-not $engineReady) { Write-UiStatus -State 'info' -Text ("Модели: {0} из {1} с доступными файлами; выбери движок для запуска" -f $availableModels.Count,$models.Count) }
+    else { Write-UiStatus -State 'ok' -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
     $connector = $registry.connectors.PSObject.Properties['opencode'].Value
     if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
     elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
@@ -105,7 +106,7 @@ function Write-UiStatus {
         'ok' { '[ok]'; 'Green' }
         'warn' { '[!]'; 'Yellow' }
         'off' { '[off]'; 'DarkGray' }
-        default { '[..]'; 'Cyan' }
+        default { '[i]'; 'DarkGray' }
     }
     Write-Host ("  {0} " -f $marker[0]) -NoNewline -ForegroundColor $marker[1]
     Write-Host $Text -ForegroundColor Gray
@@ -113,12 +114,30 @@ function Write-UiStatus {
 
 function Get-EngineState {
     $registry = Get-Registry
-    if (-not $registry.engineCatalog.checkedAt -or @($registry.engineCatalog.variants).Count -eq 0) {
-        try { & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot; $registry = Get-Registry }
+    $script:EngineCatalogNotice = $null
+    $refreshCatalog = $true
+    if ($registry.engineCatalog.checkedAt -and @($registry.engineCatalog.variants).Count -gt 0) {
+        try {
+            $checkedAt = [DateTimeOffset]::Parse([string]$registry.engineCatalog.checkedAt,[Globalization.CultureInfo]::InvariantCulture)
+            $catalogAge = [DateTimeOffset]::UtcNow - $checkedAt.ToUniversalTime()
+            $refreshCatalog = ($catalogAge.TotalHours -ge 24 -or $catalogAge.TotalMinutes -lt 0)
+        } catch { $refreshCatalog = $true }
+    }
+    if ($refreshCatalog) {
+        Write-Host ''
+        Write-Host '  [..] Проверяю каталог сборок llama.cpp...' -ForegroundColor Cyan
+        try {
+            & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
+            $registry = Get-Registry
+            $script:EngineCatalogNotice = 'Каталог сборок обновлён.'
+            $script:EngineCatalogNoticeTone = 'Green'
+        }
         catch {
-            Write-Host ''
-            Write-Host '  [!] Не удалось загрузить каталог сборок; показаны сохранённые данные.' -ForegroundColor Yellow
-            Write-Host "      $($_.Exception.Message)" -ForegroundColor DarkGray
+            $cachedVariants = @($registry.engineCatalog.variants).Count
+            if ($cachedVariants -gt 0) { $script:EngineCatalogNotice = 'Не удалось обновить каталог; показаны сохранённые данные.' }
+            else { $script:EngineCatalogNotice = 'Не удалось загрузить каталог сборок. Проверь подключение к сети и повтори позже.' }
+            $script:EngineCatalogNoticeDetail = $_.Exception.Message
+            $script:EngineCatalogNoticeTone = 'Yellow'
         }
     }
     return $registry
@@ -144,19 +163,93 @@ function Read-EngineVariant {
     return $Variants[$number - 1]
 }
 
-function Show-EngineManager {
+function Show-InstalledEngineManager {
     while ($true) {
-        $registry = Get-EngineState
+        $registry = Get-Registry
+        $installed = @($registry.engineBuilds.installed)
+        if ($installed.Count -eq 0) { return }
         Clear-Host
-        Write-Host '  +-- СБОРКИ ДВИЖКА ----------------------------------------+' -ForegroundColor DarkCyan
+        Write-UiSection 'Установленные сборки'
+        foreach ($build in $installed) {
+            $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
+            $marker = if ($isSelected) { '[выбрана]' } else { '[установлена]' }
+            Write-Host ("  {0} " -f $marker) -NoNewline -ForegroundColor $(if ($isSelected) { 'Green' } else { 'DarkGray' })
+            Write-Host "$($build.displayName)  $($build.stableTag)" -ForegroundColor White
+        }
+        Write-Host ''
+        $nextChoice = 1
+        $updateChoice = [string]$nextChoice
+        Write-UiMenuItem $updateChoice 'Обновить установленные сборки'
+        $nextChoice++
+        $selectChoice = $null
+        if ($installed.Count -gt 1) {
+            $selectChoice = [string]$nextChoice
+            Write-UiMenuItem $selectChoice 'Выбрать активную сборку'
+            $nextChoice++
+        }
+        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
+        $deviceChoice = $null
+        if ($selectedBuild) {
+            $deviceChoice = [string]$nextChoice
+            Write-UiMenuItem $deviceChoice 'Показать устройства выбранной сборки'
+        }
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери действие'
+        if ($choice -eq '0') { return }
+        if ($choice -eq $updateChoice) {
+            & (Join-Path $PSScriptRoot 'actions\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
+        } elseif ($selectChoice -and $choice -eq $selectChoice) {
+            for ($i = 0; $i -lt $installed.Count; $i++) {
+                $isSelected = $installed[$i].variantId -ceq $registry.engineBuilds.selectedVariantId
+                Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+                Write-Host $installed[$i].displayName -NoNewline -ForegroundColor White
+                if ($isSelected) { Write-Host '  [выбрана]' -ForegroundColor Green } else { Write-Host '' }
+            }
+            Write-Host ''
+            $answer = Read-UiChoice 'Номер активной сборки (Enter — отмена)'
+            if ($answer) {
+                $number = 0
+                if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $installed.Count) { throw 'Такой установленной сборки нет.' }
+                & (Join-Path $PSScriptRoot 'actions\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $installed[$number - 1].variantId
+            }
+        } elseif ($deviceChoice -and $choice -eq $deviceChoice) {
+            $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
+            $deviceCheck = Invoke-LocalAIExecutable -FilePath $server -Arguments @('--list-devices')
+            if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
+            $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
+        } else {
+            Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow
+        }
+        Write-Host ''
+        [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+    }
+}
+
+function Show-EngineManager {
+    $registry = Get-EngineState
+    while ($true) {
+        Clear-Host
+        if ($script:EngineCatalogNotice) {
+            $noticeMarker = if ($script:EngineCatalogNoticeTone -eq 'Green') { '[ok]' } else { '[!]' }
+            Write-Host ("  {0} {1}" -f $noticeMarker,$script:EngineCatalogNotice) -ForegroundColor $script:EngineCatalogNoticeTone
+            if ($script:EngineCatalogNoticeDetail) { Write-Host "      $($script:EngineCatalogNoticeDetail)" -ForegroundColor DarkGray }
+            Write-Host ''
+            $script:EngineCatalogNotice = $null
+            $script:EngineCatalogNoticeDetail = $null
+        }
+        Write-UiSection 'Сборки движка'
         if ($registry.engineCatalog.stableTag) {
-            Write-Host "  Стабильный релиз : $($registry.engineCatalog.stableTag)" -ForegroundColor Gray
-            Write-Host "  Бинарная сборка  : $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
+            Write-Host "  Каталог: $($registry.engineCatalog.stableTag) · build $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
         } else { Write-Host '  [!] Каталог ещё не загружен.' -ForegroundColor Yellow }
-        if ($registry.engineCatalog.checkedAt) { Write-Host "  Обновлён         : $($registry.engineCatalog.checkedAt)" -ForegroundColor DarkGray }
+        if ($registry.engineCatalog.checkedAt) {
+            try { $checkedAtText = [DateTimeOffset]::Parse([string]$registry.engineCatalog.checkedAt,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
+            catch { $checkedAtText = [string]$registry.engineCatalog.checkedAt }
+            Write-Host "  Проверен: $checkedAtText" -ForegroundColor DarkGray
+        }
         Write-Host ''
         $installed = @($registry.engineBuilds.installed)
-        if ($installed.Count -eq 0) { Write-Host '  [!] Установленных сборок пока нет.' -ForegroundColor Yellow }
+        if ($installed.Count -eq 0) { Write-Host '  [i] Установленные сборки ещё не добавлены.' -ForegroundColor DarkGray }
         else {
             foreach ($build in $installed) {
                 $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
@@ -166,17 +259,13 @@ function Show-EngineManager {
             }
         }
         Write-UiSection 'Действия'
-        Write-UiMenuItem '1' 'Обновить каталог релизов'
-        Write-UiMenuItem '2' 'Установить или обновить сборку'
-        Write-UiMenuItem '3' 'Обновить все установленные сборки'
-        Write-UiMenuItem '4' 'Выбрать установленную сборку'
-        Write-UiMenuItem '5' 'Показать устройства для выбранной сборки'
+        Write-UiMenuItem '1' 'Установить или обновить сборку'
+        if ($installed.Count -gt 0) { Write-UiMenuItem '2' 'Управлять установленными сборками' }
         Write-UiMenuItem '0' 'Назад' -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot }
-            '2' {
+            '1' {
                 $variants = @($registry.engineCatalog.variants)
                 if ($variants.Count -eq 0) {
                     Write-Host ''
@@ -187,39 +276,46 @@ function Show-EngineManager {
                 $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — назад)'
                 if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
             }
-            '3' { & (Join-Path $PSScriptRoot 'actions\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All }
+            '2' { Show-InstalledEngineManager }
+            '0' { return }
+            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+        }
+        if ($choice -ne '0') {
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+        }
+        $registry = Get-Registry
+    }
+}
+
+function Show-ModelActions {
+    param([Parameter(Mandatory = $true)][string]$ModelId)
+    while ($true) {
+        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
+        if (-not $model) { return }
+        Clear-Host
+        Write-UiSection ("Модель: {0}" -f $model.displayName)
+        $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
+        $fileState = if ($missingFiles -eq 0) { 'доступна' } else { 'файл не найден' }
+        Write-Host ("  GGUF      : {0} [{1}]" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState) -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
+        Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
+        Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
+        Write-Host ''
+        Write-UiMenuItem '1' 'Запустить модель'
+        Write-UiMenuItem '2' 'Изменить профиль'
+        Write-UiMenuItem '3' 'Настройки llama-server'
+        Write-UiMenuItem '4' 'Удалить профиль' 'GGUF останутся на диске'
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери действие'
+        switch ($choice) {
+            '1' { & (Join-Path $PSScriptRoot 'actions\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId }
+            '2' { Update-ModelProfile -ModelId $ModelId }
+            '3' { Update-ModelServerSettings -ModelId $ModelId }
             '4' {
-                $installed = @($registry.engineBuilds.installed)
-                if ($installed.Count -eq 0) {
-                    Write-Host ''
-                    Write-Host '  [!] Нет установленных сборок.' -ForegroundColor Yellow
-                    Write-Host '      Установи сборку, затем выбери её.' -ForegroundColor Gray
-                    continue
-                }
-                for ($i = 0; $i -lt $installed.Count; $i++) {
-                    Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
-                    Write-Host $installed[$i].displayName -NoNewline -ForegroundColor White
-                    Write-Host ("  $($installed[$i].stableTag)") -ForegroundColor Gray
-                }
-                Write-Host ''
-                $answer = Read-UiChoice 'Номер сборки (Enter — назад)'
-                if (-not $answer) { continue }
-                $number = 0
-                if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $installed.Count) { throw 'Такой установленной сборки нет.' }
-                & (Join-Path $PSScriptRoot 'actions\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $installed[$number - 1].variantId
-            }
-            '5' {
-                $selectedBuild = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-                if (-not $selectedBuild) {
-                    Write-Host ''
-                    Write-Host '  [!] Сборка не выбрана.' -ForegroundColor Yellow
-                    Write-Host '      Установи сборку и выбери её в меню движка.' -ForegroundColor Gray
-                    continue
-                }
-                $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
-                $deviceCheck = Invoke-LocalAIExecutable -FilePath $server -Arguments @('--list-devices')
-                if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
-                $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
+                & (Join-Path $PSScriptRoot 'actions\remove-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId
+                $remainingModel = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
+                if (-not $remainingModel) { return }
             }
             '0' { return }
             default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
@@ -231,8 +327,73 @@ function Show-EngineManager {
     }
 }
 
+function Show-ModelManager {
+    while ($true) {
+        $models = @(Get-RegisteredModels)
+        Clear-Host
+        Write-UiSection 'Модели'
+        if ($models.Count -eq 0) { Write-Host '  [i] Моделей пока нет.' -ForegroundColor DarkGray }
+        else {
+            for ($i = 0; $i -lt $models.Count; $i++) {
+                $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
+                $state = if ($missingFiles -eq 0) { '[доступна]' } else { '[файл не найден]' }
+                Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
+                Write-Host $models[$i].displayName -NoNewline -ForegroundColor White
+                Write-Host "  $state" -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
+                Write-Host ("      API alias: {0}  ·  порт: {1}" -f $models[$i].apiAlias,$models[$i].port) -ForegroundColor DarkGray
+            }
+        }
+        Write-Host ''
+        Write-UiMenuItem ([string]($models.Count + 1)) 'Добавить GGUF с диска'
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери модель или действие'
+        if (-not $choice -or $choice -eq '0') { return }
+        $number = 0
+        if (-not [int]::TryParse($choice,[ref]$number)) { Write-Host '  [!] Выбери номер из меню.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+        if ($number -eq ($models.Count + 1)) {
+            & (Join-Path $PSScriptRoot 'actions\register-model.ps1') -ProjectRoot $ProjectRoot
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+            continue
+        }
+        if ($number -lt 1 -or $number -gt $models.Count) { Write-Host '  [!] Такого пункта нет.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+        Show-ModelActions -ModelId $models[$number - 1].id
+    }
+}
+
+function Show-IntegrationManager {
+    while ($true) {
+        $registry = Get-Registry
+        $connector = $registry.connectors.PSObject.Properties['opencode'].Value
+        Clear-Host
+        Write-UiSection 'Интеграции'
+        if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
+        elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
+        elseif ($connector.status -ceq 'needs-sync') {
+            Write-UiStatus -State 'warn' -Text 'OpenCode: нужна синхронизация'
+            if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
+        } else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
+        Write-Host ''
+        Write-UiMenuItem '1' 'Синхронизировать OpenCode'
+        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери действие'
+        switch ($choice) {
+            '1' { & (Join-Path $PSScriptRoot 'actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
+            '0' { return }
+            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+        }
+        if ($choice -ne '0') {
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+        }
+    }
+}
+
 function Update-ModelProfile {
-    $model = Read-ModelSelection
+    param([string]$ModelId)
+    $model = if ($ModelId) { @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1 } else { Read-ModelSelection }
     if (-not $model) { return }
     while ($true) {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
@@ -310,14 +471,15 @@ function Update-ModelProfile {
 }
 
 function Update-ModelServerSettings {
-    $model = Read-ModelSelection
+    param([string]$ModelId)
+    $model = if ($ModelId) { @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1 } else { Read-ModelSelection }
     if (-not $model) { return }
     while ($true) {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
         $options = Get-LocalAIServerOptions -Model $model
         Clear-Host
         Write-UiSection ("Параметры llama-server: {0}" -f $model.displayName)
-        Write-Host '  Enter у параметра возвращает в главное меню.' -ForegroundColor DarkGray
+        Write-Host '  Enter у параметра возвращает к профилю модели.' -ForegroundColor DarkGray
         Write-UiMenuItem '1' 'GPU layers' "текущее: $($options.gpuLayers); auto зависит от сборки"
         $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
         $fitState = if ($options.fit) { 'включён' } else { 'выключен' }
@@ -369,14 +531,11 @@ while ($true) {
     Write-UiSection 'Модели'
     Write-UiMenuItem '1' 'Добавить GGUF с диска' 'зарегистрировать файл модели'
     Write-UiMenuItem '2' 'Запустить модель' 'поднять локальный API-сервер'
-    Write-UiMenuItem '3' 'Настроить профиль модели'
-    Write-UiMenuItem '4' 'Удалить профиль' 'файлы GGUF останутся на диске'
+    Write-UiMenuItem '3' 'Модели и профили'
     Write-UiSection 'Движок'
-    Write-UiMenuItem '5' 'Управлять сборками llama.cpp'
+    Write-UiMenuItem '4' 'Управлять сборками llama.cpp'
     Write-UiSection 'Интеграции'
-    Write-UiMenuItem '6' 'Синхронизировать приложения' 'OpenCode'
-    Write-UiSection 'Параметры'
-    Write-UiMenuItem '7' 'Настроить llama-server' 'параметры выбранной модели'
+    Write-UiMenuItem '5' 'Синхронизировать приложения' 'OpenCode'
     Write-UiSection 'Сеанс'
     Write-UiMenuItem '0' 'Выход' -Muted
     Write-Host ''
@@ -385,11 +544,9 @@ while ($true) {
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\register-model.ps1') -ProjectRoot $ProjectRoot }
             '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
-            '3' { Update-ModelProfile }
-            '4' { & (Join-Path $PSScriptRoot 'actions\remove-model.ps1') -ProjectRoot $ProjectRoot }
-            '7' { Update-ModelServerSettings }
-            '5' { Show-EngineManager }
-            '6' { & (Join-Path $PSScriptRoot 'actions\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
+            '3' { Show-ModelManager }
+            '4' { Show-EngineManager }
+            '5' { Show-IntegrationManager }
             '0' { return }
             default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
         }

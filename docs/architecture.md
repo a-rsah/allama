@@ -21,7 +21,7 @@
 
 ## Engine release flow
 
-Каталог начинается с GitHub `releases/latest`, принимает последний stable version-tag и читает его asset `nightly-tag.txt`. По полученному build tag запрашиваются binary assets. Список вариантов формируется из Windows x64 имён и не закреплён в коде. Runtime-companion assets связываются с вариантом.
+При входе в раздел движка каталог запрашивается с GitHub, если ещё не загружен или проверялся больше суток назад. Источник — `releases/latest`: Launcher принимает последний stable version-tag и читает его asset `nightly-tag.txt`. По полученному build tag запрашиваются binary assets. Список вариантов формируется из Windows x64 имён и не закреплён в коде. Runtime-companion assets связываются с вариантом. При сетевом сбое остаётся доступен сохранённый каталог.
 
 Установка скачивает assets в app-local staging, сверяет опубликованные SHA-256 digest, распаковывает с inline-прогрессом, проверяет `llama-server.exe --version`, затем обновляет variant directory и реестр. Для одного variant ID поддерживаются активный build и максимум один предыдущий backup. Сборку нельзя заменить, пока её сервер работает.
 
