@@ -1,4 +1,4 @@
-const fixtures = window.launcherPreviewFixtures;
+const fixtures = window.allamaPreviewFixtures;
 const screenNames = {
   home: 'Главный экран',
   models: 'Модели',

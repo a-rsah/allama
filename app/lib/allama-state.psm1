@@ -76,7 +76,7 @@ function New-AllamaServerArguments {
 function Test-AllamaWritableDirectory {
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    $probePath = Join-Path $Path ('.local-ai-write-check-' + [guid]::NewGuid().ToString('N'))
+    $probePath = Join-Path $Path ('.allama-write-check-' + [guid]::NewGuid().ToString('N'))
     try {
         [IO.File]::WriteAllText($probePath,'',[Text.UTF8Encoding]::new($false))
         Remove-Item -LiteralPath $probePath -Force

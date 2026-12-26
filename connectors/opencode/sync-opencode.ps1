@@ -25,7 +25,7 @@ function Get-ReadableModelId {
     return "$family-$parameters-$quantization"
 }
 
-# Re-key profiles created by older Launcher versions to readable OpenCode IDs.
+# Re-key profiles created by older Allama versions to readable OpenCode IDs.
 $idGroups = @{}
 foreach ($model in $CurrentModels) {
     $baseId = Get-ReadableModelId -Model $model

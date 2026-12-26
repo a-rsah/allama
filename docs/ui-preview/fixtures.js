@@ -1,4 +1,4 @@
-window.launcherPreviewFixtures = {
+window.allamaPreviewFixtures = {
   fresh: {
     engine: null,
     installedEngines: [],

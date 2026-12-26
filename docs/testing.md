@@ -16,7 +16,7 @@ powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\tests\run-live
 pwsh -NoLogo -NoProfile -File .\tests\run-live-engine-check.ps1
 ```
 
-Live-check скачивает CPU-вариант из связанного stable build, проверяет SHA-256, устанавливает его в распакованную временную копию, затем запускает `llama-server.exe --version` и `--list-devices`. Нужны сеть и место для архива; сценарий не меняет рабочую установку Launcher.
+Live-check скачивает CPU-вариант из связанного stable build, проверяет SHA-256, устанавливает его в распакованную временную копию, затем запускает `llama-server.exe --version` и `--list-devices`. Нужны сеть и место для архива; сценарий не меняет рабочую установку Allama.
 
 ## Ручная приёмка
 

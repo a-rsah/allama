@@ -49,7 +49,7 @@ try {
     try { $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) }
     finally { $archive.Dispose() }
 
-    Assert-True ($entries -contains 'start.cmd') 'Launcher is at ZIP root'
+    Assert-True ($entries -contains 'start.cmd') 'Allama is at ZIP root'
     Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
     Assert-True ($entries -contains 'app/actions/update-model-server-settings.ps1') 'Server settings editor is packaged'
@@ -293,7 +293,7 @@ try {
     [IO.File]::WriteAllText($configPath,'',[Text.UTF8Encoding]::new($false))
     & (Join-Path $portableRoot 'connectors\opencode\sync-opencode.ps1') -ProjectRoot $portableRoot -ConfigPath $configPath
     $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-    Assert-Equal $config.providers.local.name 'Local' 'An empty OpenCode config is restored to the launcher default structure'
+    Assert-Equal $config.providers.local.name 'Local' 'An empty OpenCode config is restored to the Allama default structure'
     Assert-Equal @(Get-ChildItem -LiteralPath $backupDirectory -File).Count 4 'An invalid OpenCode config is backed up before recovery'
 
     $registeredCount = @(Read-AllamaRegistry -Paths $paths).models.Count
