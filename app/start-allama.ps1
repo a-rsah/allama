@@ -98,6 +98,15 @@ function Show-Overview {
     if ($availableUpdate -and ([version]$availableUpdate -gt [version]$UiContract.version)) {
         Write-AllamaUiNotice -Contract $UiContract -Name 'updateAvailable' -Values @{ version = $availableUpdate }
     }
+    $updateResultPath = Join-Path $Paths.Staging 'app-update-result.json'
+    if (Test-Path -LiteralPath $updateResultPath -PathType Leaf) {
+        try {
+            $updateResult = Get-Content -LiteralPath $updateResultPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
+            $resultState = if ($updateResult.state -ceq 'installed') { 'ok' } else { 'warn' }
+            Write-UiStatus -State $resultState -Text ([string]$updateResult.message)
+            Remove-Item -LiteralPath $updateResultPath -Force
+        } catch { Write-UiStatus -State 'warn' -Text 'Не удалось прочитать результат обновления Allama.' }
+    }
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
     $engineReady = $false
     if ($selected) {
@@ -158,7 +167,9 @@ function Show-AppUpdateManager {
         Write-UiMenuItem '1' $UiContract.actions.checkAppUpdates
         $autoCheckEnabled = [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
         $autoCheckLabel = if ($autoCheckEnabled) { 'включена' } else { 'выключена' }
-        Write-UiMenuItem '2' $UiContract.actions.toggleAutoUpdateCheck $autoCheckLabel
+        $installHint = if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) { "версия $availableVersion" } else { 'нет доступного обновления' }
+        Write-UiMenuItem '2' $UiContract.actions.installAppUpdate $installHint
+        Write-UiMenuItem '3' $UiContract.actions.toggleAutoUpdateCheck $autoCheckLabel
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
@@ -177,6 +188,17 @@ function Show-AppUpdateManager {
                 }
             }
             '2' {
+                if (-not $availableVersion -or ([version]$availableVersion -le [version]$UiContract.version)) {
+                    Write-UiStatus -State 'info' -Text 'Сначала проверь обновления.'
+                    continue
+                }
+                $confirmation = Read-UiChoice ("Установить Allama {0}? Введи ДА (Enter — отмена)" -f $availableVersion)
+                if ($confirmation -cne 'ДА') { Write-Host '  Обновление отменено.' -ForegroundColor Gray; continue }
+                & (Join-Path $PSScriptRoot 'actions\updates\install-app-update.ps1') -ProjectRoot $ProjectRoot
+                $script:ExitAfterAppUpdate = $true
+                return
+            }
+            '3' {
                 $registry.preferences.autoCheckUpdates = -not $autoCheckEnabled
                 Write-AllamaRegistry -Paths $Paths -Registry $registry
             }
@@ -655,6 +677,7 @@ while ($true) {
         Write-Host '  [error] ' -NoNewline -ForegroundColor Red
         Write-Host $_.Exception.Message -ForegroundColor Red
     }
+    if ($script:ExitAfterAppUpdate) { return }
     Write-Host ''
     [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
 }

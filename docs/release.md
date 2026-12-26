@@ -40,3 +40,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\new-portable-rel
 6. Создай GitHub Release с заголовком `vX.Y.Z` и загрузи ZIP и sidecar.
 
 Portable manifest исключает `README.md`, `docs/`, `tests/`, `.git/`, `data/`, `engines/` и пользовательские GGUF. После распаковки `start.cmd`, `app/` и `connectors/` находятся в корне каталога. Подробный перечень сценариев приёмки и ограничения аппаратной проверки описаны в [плане проверок](testing.md).
+
+Для in-app обновления GitHub Release должен содержать оба артефакта с точными именами `allama-X.Y.Z-windows-x64.zip` и `allama-X.Y.Z-windows-x64.zip.sha256`. Архив должен оставаться flat и включать updater; sidecar содержит SHA-256 архива и его имя. Не публикуй релиз без обоих файлов.

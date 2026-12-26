@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-26
+- Installation decision superseded in part by [ADR 0010](0010-in-app-updater.md).
 
 ## Контекст
 

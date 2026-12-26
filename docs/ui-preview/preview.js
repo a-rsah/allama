@@ -231,7 +231,8 @@ function renderScreen(screen, fixture) {
     rows.push(
       '',
       uiRenderer.menuItem(contract, '1', contract.actions.checkAppUpdates),
-      uiRenderer.menuItem(contract, '2', contract.actions.toggleAutoUpdateCheck, fixture.updateAutoCheck ? 'включена' : 'выключена'),
+      uiRenderer.menuItem(contract, '2', contract.actions.installAppUpdate, fixture.updateAvailable ? `версия ${fixture.updateAvailable}` : 'нет доступного обновления'),
+      uiRenderer.menuItem(contract, '3', contract.actions.toggleAutoUpdateCheck, fixture.updateAutoCheck ? 'включена' : 'выключена'),
       uiRenderer.menuItem(contract, '0', contract.actions.back, '', true),
       '',
       line('>', 'Выбери действие', 'cyan')

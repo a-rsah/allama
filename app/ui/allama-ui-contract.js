@@ -1,5 +1,5 @@
 window.allamaUiContract = {
-  "version": "1.0.1",
+  "version": "1.1.0",
   "brand": "ALLAMA",
   "brandVersionSeparator": " · версия ",
   "layout": {
@@ -59,6 +59,7 @@ window.allamaUiContract = {
     "manageIntegrations": "Интеграции",
     "manageAppUpdates": "Обновление",
     "checkAppUpdates": "Проверить обновления",
+    "installAppUpdate": "Скачать и установить обновление",
     "toggleAutoUpdateCheck": "Автоматическая проверка обновлений",
     "exit": "Выход",
     "back": "Назад",

@@ -56,6 +56,7 @@ try {
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
+    Assert-True ($entries -contains 'app/actions/updates/install-app-update.ps1') 'One-click application updater is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|\.git)(/|$)|^(engines|models)(/|$)|\.gguf($|\.)' })
     Assert-True ($forbiddenEntries.Count -eq 0) 'Checkout docs, tests, and root data, engine, and model folders are excluded'
@@ -65,13 +66,41 @@ try {
     $hash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     $sidecar = Get-Content -LiteralPath "$archivePath.sha256" -Raw -Encoding UTF8
     Assert-True ($sidecar.StartsWith($hash)) 'SHA-256 sidecar matches the archive'
+    $validatedPayloadPath = Join-Path $testRoot 'validated update payload'
+    $validatedUpdateEntries = & (Join-Path $sourceRoot 'app\actions\updates\install-app-update.ps1') -ProjectRoot $sourceRoot -ArchivePath $archivePath -DestinationPath $validatedPayloadPath -ValidateArchiveOnly
+    Assert-True ([int]$validatedUpdateEntries -gt 0) 'Application updater accepts the generated flat portable archive'
+    Assert-True (Test-Path -LiteralPath (Join-Path $validatedPayloadPath 'app\actions\updates\install-app-update.ps1') -PathType Leaf) 'Application updater extracts validated release entries into app-local staging'
+    $unsafeArchivePath = Join-Path $testRoot 'unsafe-update.zip'
+    $unsafeArchive = [IO.Compression.ZipFile]::Open($unsafeArchivePath,[IO.Compression.ZipArchiveMode]::Create)
+    try { [void]$unsafeArchive.CreateEntry('../escape.txt') } finally { $unsafeArchive.Dispose() }
+    Assert-Throws { & (Join-Path $sourceRoot 'app\actions\updates\install-app-update.ps1') -ProjectRoot $sourceRoot -ArchivePath $unsafeArchivePath -ValidateArchiveOnly } 'Application updater rejects archive path traversal'
+
+    $updateTargetRoot = Join-Path $testRoot 'update target with spaces'
+    $updatePayload = Join-Path $updateTargetRoot 'data\staging\app-update-1.1.0\payload'
+    New-Item -ItemType Directory -Path (Join-Path $updatePayload 'app') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $updateTargetRoot 'data') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $updateTargetRoot 'app') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $updateTargetRoot 'engines\cpu') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $updateTargetRoot 'start.cmd'),'old launcher',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $updateTargetRoot 'app\start-allama.ps1'),'old app',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $updateTargetRoot 'data\registry.json'),'user registry',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $updateTargetRoot 'engines\cpu\llama-server.exe'),'engine',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $updatePayload 'start.cmd'),'new launcher',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $updatePayload 'app\start-allama.ps1'),'new app',[Text.UTF8Encoding]::new($false))
+    & (Join-Path $sourceRoot 'app\actions\updates\install-app-update.ps1') -ProjectRoot $updateTargetRoot -ApplyStagedUpdate -PayloadRoot $updatePayload -Version '1.1.0' -SkipRestart
+    Assert-Equal (Get-Content -LiteralPath (Join-Path $updateTargetRoot 'start.cmd') -Raw) 'new launcher' 'Application updater replaces portable launcher files'
+    Assert-Equal (Get-Content -LiteralPath (Join-Path $updateTargetRoot 'data\registry.json') -Raw) 'user registry' 'Application updater preserves the user registry'
+    Assert-Equal (Get-Content -LiteralPath (Join-Path $updateTargetRoot 'engines\cpu\llama-server.exe') -Raw) 'engine' 'Application updater leaves installed engine builds untouched'
+    $updateBackup = Get-ChildItem -LiteralPath (Join-Path $updateTargetRoot 'data\backups\app-updates') -Directory | Select-Object -First 1
+    Assert-True (Test-Path -LiteralPath (Join-Path $updateBackup.FullName 'registry.json')) 'Application updater backs up the registry before replacing runtime files'
+    Assert-Equal (Get-Content -LiteralPath (Join-Path $updateBackup.FullName 'files\app\start-allama.ps1') -Raw) 'old app' 'Application updater backs up replaced runtime files'
 
     $portableRoot = Join-Path $testRoot 'extracted app with spaces'
     [IO.Compression.ZipFile]::ExtractToDirectory($archivePath,$portableRoot)
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.0.1' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.1.0' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
@@ -81,6 +110,7 @@ try {
     Assert-True ($startSource.Contains('Get-ConnectorStates -Registry $registry')) 'Home and integrations screens read connector state through the generic connector list'
     Assert-True ($startSource -notmatch "connectors\.PSObject\.Properties\['opencode'\]") 'Home and integrations screens do not hardcode a single connector registry entry'
     Assert-Equal $uiContract.actions.manageAppUpdates 'Обновление' 'Shared UI contract defines application update settings'
+    Assert-Equal $uiContract.actions.installAppUpdate 'Скачать и установить обновление' 'Shared UI contract defines the in-app update action'
     Assert-Equal $uiContract.screens.updates.navigationLabel $uiContract.actions.manageAppUpdates 'Preview uses the actual update menu label'
     Assert-Equal $uiContract.screens.serverSettings.navigationLabel $uiContract.actions.serverSettings 'Preview navigation includes server settings'
     Assert-Equal $uiContract.screens.profileSettings.navigationLabel $uiContract.actions.editProfile 'Preview navigation includes profile editing'
@@ -100,6 +130,8 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
     $previewRendererSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -Encoding UTF8 -Raw
     Assert-True ($previewRendererSource.Contains('menuItem(contract, key, label')) 'Preview menu items support separate muted hints like the terminal UI'
+    $previewSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\preview.js') -Encoding UTF8 -Raw
+    Assert-True ($previewSource.Contains('contract.actions.installAppUpdate')) 'Update preview exposes the in-app installation action'
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $portablePrefix = [IO.Path]::GetFullPath($portableRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     Assert-True ([IO.Path]::GetFullPath($paths.Registry).StartsWith($portablePrefix,[StringComparison]::OrdinalIgnoreCase)) 'Registry is beside the extracted application'
@@ -365,7 +397,7 @@ try {
     $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'
 
-    Write-Host 'PASS: syntax, JSON, fresh state, schema rejection, GGUF paths/splits, model actions, OpenCode ownership and backups, flat ZIP, and checksum.' -ForegroundColor Green
+    Write-Host 'PASS: syntax, JSON, schema rejection, GGUF/model actions, connector ownership/backups, safe app-update archive and apply, flat ZIP, and checksum.' -ForegroundColor Green
 } finally {
     $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
     $systemTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
