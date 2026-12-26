@@ -73,10 +73,16 @@ try {
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
     Assert-Equal $uiContract.version '1.0.1' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
-    Assert-Equal $uiContract.actions.addModel 'Добавить GGUF с диска' 'Shared UI contract defines common screen actions'
+    Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
+    Assert-Equal $uiContract.actions.manageEngineBuilds 'Сборки движка' 'Shared UI contract uses the concise engine menu label'
+    Assert-Equal $uiContract.actions.syncConnectors 'Синхронизировать коннекторы' 'Shared UI contract names the connector sync action'
     Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Пересобрать provider Allama в OpenCode' 'Shared UI contract defines the OpenCode repair action'
     Assert-Equal $uiContract.actions.manageAppUpdates 'Обновления Allama' 'Shared UI contract defines application update settings'
     Assert-Equal $uiContract.screens.updates.navigationLabel 'Обновления Allama' 'Preview navigation includes the application updates screen'
+    Assert-Equal $uiContract.screens.serverSettings.navigationLabel $uiContract.actions.serverSettings 'Preview navigation includes server settings'
+    Assert-Equal $uiContract.screens.profileSettings.navigationLabel $uiContract.actions.editProfile 'Preview navigation includes profile editing'
+    Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.modelSelection.navigationLabel)) 'Preview navigation includes model selection'
+    Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.engineVariants.navigationLabel)) 'Preview navigation includes engine variant selection'
     Assert-Equal $uiContract.screens.models.navigationLabel $uiContract.actions.modelsAndProfiles 'Preview uses the actual models menu label'
     Assert-Equal $uiContract.screens.engine.navigationLabel $uiContract.actions.manageEngineBuilds 'Preview uses the actual engine menu label'
     Assert-Equal $uiContract.notices.updateAvailable.marker '[i]' 'Shared UI contract defines the update notice marker'
@@ -87,6 +93,8 @@ try {
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
+    $previewRendererSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -Encoding UTF8 -Raw
+    Assert-True ($previewRendererSource.Contains('menuItem(contract, key, label')) 'Preview menu items support separate muted hints like the terminal UI'
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $portablePrefix = [IO.Path]::GetFullPath($portableRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     Assert-True ([IO.Path]::GetFullPath($paths.Registry).StartsWith($portablePrefix,[StringComparison]::OrdinalIgnoreCase)) 'Registry is beside the extracted application'

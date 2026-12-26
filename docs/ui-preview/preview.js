@@ -16,6 +16,10 @@ function line(marker, text, tone = 'dim', textTone) {
   return uiRenderer.line(contract, marker, text, tone, textTone);
 }
 
+function menu(key, label, hint = '', muted = false) {
+  return uiRenderer.menuItem(contract, key, label, hint, muted);
+}
+
 function render() {
   uiRenderer.applyTheme(contract);
   const fixture = fixtures[scenarioSelect.value];
@@ -63,15 +67,15 @@ function renderScreen(screen, fixture) {
     rows.push(
       '',
       ...uiRenderer.sectionHeading(contract, contract.homeSections.models),
-      line('[1]', contract.actions.addModel, 'yellow'),
-      line('[2]', contract.actions.startModel, 'yellow'),
-      line('[3]', contract.actions.modelsAndProfiles, 'yellow'),
+      menu('1', contract.actions.addModel),
+      menu('2', contract.actions.startModel),
+      menu('3', contract.actions.modelsAndProfiles),
       '',
       ...uiRenderer.sectionHeading(contract, contract.homeSections.system),
-      line('[4]', contract.actions.manageEngineBuilds, 'yellow'),
-      line('[5]', contract.actions.syncApplications, 'yellow'),
-      line('[6]', contract.actions.manageAppUpdates, 'yellow'),
-      line('[0]', contract.actions.exit, 'dim'),
+      menu('4', contract.actions.manageEngineBuilds),
+      menu('5', contract.actions.syncConnectors),
+      menu('6', contract.actions.manageAppUpdates),
+      menu('0', contract.actions.exit, '', true),
       '',
       line('>', 'Выбери действие', 'cyan')
     );
@@ -85,16 +89,29 @@ function renderScreen(screen, fixture) {
     });
     rows.push(
       '',
-      line(`[${fixture.models.length + 1}]`, contract.actions.addModel, 'yellow'),
-      line('[0]', contract.actions.back, 'dim'),
+      menu(fixture.models.length + 1, contract.actions.addModel),
+      menu('0', contract.actions.back, '', true),
       '',
       line('>', 'Выбери модель или действие', 'cyan')
     );
+  } else if (screen === 'modelSelection') {
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.modelSelection.title));
+    if (!fixture.models.length) {
+      rows.push(line('[!]', 'Моделей пока нет.', 'yellow', 'dim'));
+      rows.push(line('', 'Выбери [1], чтобы добавить модель.', 'dim'));
+      rows.push('', menu('1', contract.actions.addModel));
+    } else {
+      fixture.models.forEach((model, index) => {
+        const state = model.state === 'доступна' ? '[доступна]' : '[файл не найден]';
+        rows.push(line(`[${index + 1}]`, `${model.name}  ${state}`, model.state === 'доступна' ? 'green' : 'red'));
+      });
+      rows.push('', line('>', 'Номер модели (Enter — назад)', 'cyan'));
+    }
   } else if (screen === 'profile') {
     const model = fixture.models[0];
     rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.profile.title}${model ? `: ${model.name}` : ''}`));
     if (!model) {
-      rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'), '', line('[1]', contract.actions.addModel, 'yellow'), line('[0]', contract.actions.back, 'dim'));
+      rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'), '', menu('1', contract.actions.addModel), menu('0', contract.actions.back, '', true));
     } else {
       const fileTone = model.state === 'доступна' ? 'green' : 'red';
       rows.push(
@@ -103,15 +120,50 @@ function renderScreen(screen, fixture) {
         line('Вывод', '8192 токенов', 'dim'),
         line('Reasoning', 'auto', 'dim'),
         '',
-        line('[1]', contract.actions.startModel, 'yellow'),
-        line('[2]', contract.actions.editProfile, 'yellow'),
-        line('[3]', contract.actions.serverSettings, 'yellow'),
-        line('[4]', contract.actions.removeProfile, 'yellow'),
-        line('[0]', contract.actions.back, 'dim'),
+        menu('1', contract.actions.startModel),
+        menu('2', contract.actions.editProfile),
+        menu('3', contract.actions.serverSettings),
+        menu('4', contract.actions.removeProfile, 'GGUF останутся на диске'),
+        menu('0', contract.actions.back, '', true),
         '',
         line('>', 'Выбери действие', 'cyan')
       );
     }
+  } else if (screen === 'profileSettings') {
+    const model = fixture.models[0];
+    rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.profileSettings.title}${model ? `: ${model.name}` : ''}`));
+    if (!model) rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'));
+    else {
+      rows.push(
+        menu('1', contract.actions.profileName, model.name),
+        menu('2', contract.actions.apiAlias, model.name.toLowerCase().replaceAll(' ', '-')),
+        menu('3', contract.actions.port, String(model.port)),
+        menu('4', contract.actions.outputLimit, '8192 токенов'),
+        menu('5', contract.actions.reasoning, 'auto'),
+        menu('6', contract.actions.modelPath, model.file)
+      );
+    }
+    rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери поле (Enter — назад)', 'cyan'));
+  } else if (screen === 'serverSettings') {
+    const options = fixture.serverOptions;
+    rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.serverSettings.title}${fixture.models[0] ? `: ${fixture.models[0].name}` : ''}`));
+    if (!fixture.models[0]) rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'));
+    else {
+      rows.push(
+        menu('1', contract.actions.gpuLayers, `текущее: ${options.gpuLayers}; auto зависит от сборки`),
+        menu('2', contract.actions.kvOffload, options.kvOffload ? 'включён' : 'выключен'),
+        menu('3', contract.actions.cacheTypeK, `текущее: ${options.cacheTypeK}`),
+        menu('4', contract.actions.cacheTypeV, `текущее: ${options.cacheTypeV}`),
+        menu('5', contract.actions.autoFitMemory, options.fit ? 'включён' : 'выключен'),
+        menu('6', contract.actions.autoFitGoal, `текущее: ${options.fitTarget} MiB`),
+        menu('7', contract.actions.minimumFitContext, `текущее: ${options.fitContext} токенов`),
+        menu('8', contract.actions.parallelSlots, `текущее: ${options.parallel}`),
+        menu('9', contract.actions.jinjaTemplates, options.jinja ? 'включены' : 'выключены'),
+        menu('10', contract.actions.flashAttention, `текущее: ${options.flashAttention}`),
+        menu('11', contract.actions.metrics, options.metrics ? 'включены' : 'выключены')
+      );
+    }
+    rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери параметр', 'cyan'));
   } else if (screen === 'engine') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.engine.title));
     rows.push(line('Каталог', fixture.catalog, 'dim'), line('Проверен', fixture.checked, 'dim'), '');
@@ -120,9 +172,18 @@ function renderScreen(screen, fixture) {
       const selected = build === fixture.engine;
       rows.push(line(selected ? '[выбрана]' : '[установлена]', build, selected ? 'green' : 'dim'));
     });
-    rows.push('', line('[1]', contract.actions.installOrUpdateEngine, 'yellow'));
-    if (fixture.installedEngines.length) rows.push(line('[2]', contract.actions.manageInstalledEngines, 'yellow'));
-    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', menu('1', contract.actions.installOrUpdateEngine));
+    if (fixture.installedEngines.length) rows.push(menu('2', contract.actions.manageInstalledEngines));
+    rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
+  } else if (screen === 'engineVariants') {
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.engineVariants.title));
+    rows.push(line('Каталог', `${fixture.catalog} · build ${fixture.buildTag}`, 'dim'), '');
+    fixture.variants.forEach((variant, index) => {
+      const tone = variant.state === 'недоступна' ? 'red' : variant.state === 'установлена' ? 'green' : 'dim';
+      rows.push(line(`[${index + 1}]`, `${variant.name}  [${variant.state}]`, tone));
+      if (variant.reason) rows.push(line('', `Причина: ${variant.reason}`, 'dim'));
+    });
+    rows.push('', line('>', 'Номер сборки для установки (Enter — назад)', 'cyan'));
   } else if (screen === 'installed') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.installed.title));
     if (!fixture.installedEngines.length) rows.push(line('[i]', 'Установленных сборок пока нет.', 'dim'));
@@ -130,17 +191,17 @@ function renderScreen(screen, fixture) {
       const selected = build === fixture.engine;
       rows.push(line(selected ? '[выбрана]' : '[установлена]', build, selected ? 'green' : 'dim'));
     });
-    rows.push('', line('[1]', contract.actions.updateInstalledEngines, 'yellow'));
-    if (fixture.installedEngines.length > 1) rows.push(line('[2]', contract.actions.selectActiveEngine, 'yellow'));
-    if (fixture.engine) rows.push(line(fixture.installedEngines.length > 1 ? '[3]' : '[2]', contract.actions.showEngineDevices, 'yellow'));
-    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', menu('1', contract.actions.updateInstalledEngines));
+    if (fixture.installedEngines.length > 1) rows.push(menu('2', contract.actions.selectActiveEngine));
+    if (fixture.engine) rows.push(menu(fixture.installedEngines.length > 1 ? '3' : '2', contract.actions.showEngineDevices));
+    rows.push(menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
   } else if (screen === 'integrations') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.integrations.title));
     const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
     const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
     rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
     if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
-    rows.push('', line('[1]', contract.actions.syncOpenCode, 'yellow'), line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', menu('1', contract.actions.syncOpenCode), menu('2', contract.actions.repairOpenCodeProvider), menu('0', contract.actions.back, '', true), '', line('>', 'Выбери действие', 'cyan'));
   } else if (screen === 'updates') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.updates.title));
     if (fixture.updateAvailable) {
@@ -153,9 +214,14 @@ function renderScreen(screen, fixture) {
       rows.push(line('[i]', `Установлена последняя проверенная версия ${contract.version}.`, 'dim'));
     }
     rows.push(line('', `Последняя проверка: ${fixture.updateChecked || 'ещё не выполнялась'}`, 'dim'));
-    rows.push('', line('[1]', contract.actions.checkAppUpdates, 'yellow'));
-    rows.push(line('[2]', `${contract.actions.toggleAutoUpdateCheck}  ${fixture.updateAutoCheck ? 'включена' : 'выключена'}`, 'yellow'));
-    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push(
+      '',
+      uiRenderer.menuItem(contract, '1', contract.actions.checkAppUpdates),
+      uiRenderer.menuItem(contract, '2', contract.actions.toggleAutoUpdateCheck, fixture.updateAutoCheck ? 'включена' : 'выключена'),
+      uiRenderer.menuItem(contract, '0', contract.actions.back, '', true),
+      '',
+      line('>', 'Выбери действие', 'cyan')
+    );
   }
 
   return rows.join('\n');

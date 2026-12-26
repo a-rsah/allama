@@ -44,7 +44,7 @@ function Read-ModelSelection {
     $models = @(Get-RegisteredModels)
     if ($models.Count -eq 0) {
         Write-Host ''
-        Write-UiSection $UiContract.screens.models.title
+        Write-UiSection $UiContract.screens.modelSelection.title
         Write-Host '  [!] Моделей пока нет.' -ForegroundColor Yellow
         Write-Host '      Выбери [1], чтобы добавить существующий GGUF с диска.' -ForegroundColor Gray
         return $null
@@ -347,7 +347,7 @@ function Show-ModelActions {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
         if (-not $model) { return }
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profile.title,$model.displayName)
+        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profileSettings.title,$model.displayName)
         $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
         $fileState = if ($missingFiles -eq 0) { 'доступна' } else { 'файл не найден' }
         Write-Host ("  GGUF      : {0} [{1}]" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState) -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
@@ -468,12 +468,12 @@ function Update-ModelProfile {
         Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
         Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
         Write-Host ''
-        Write-UiMenuItem '1' 'Имя модели' $model.displayName
-        Write-UiMenuItem '2' 'API alias' $model.apiAlias
-        Write-UiMenuItem '3' 'Порт' ([string]$model.port)
-        Write-UiMenuItem '4' 'Лимит вывода' ("{0} токенов" -f $model.outputLimit)
-        Write-UiMenuItem '5' 'Reasoning' $model.reasoning
-        Write-UiMenuItem '6' 'Путь к GGUF' $primaryFile
+        Write-UiMenuItem '1' $UiContract.actions.profileName $model.displayName
+        Write-UiMenuItem '2' $UiContract.actions.apiAlias $model.apiAlias
+        Write-UiMenuItem '3' $UiContract.actions.port ([string]$model.port)
+        Write-UiMenuItem '4' $UiContract.actions.outputLimit ("{0} токенов" -f $model.outputLimit)
+        Write-UiMenuItem '5' $UiContract.actions.reasoning $model.reasoning
+        Write-UiMenuItem '6' $UiContract.actions.modelPath $primaryFile
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери поле (Enter — назад)'
@@ -539,23 +539,23 @@ function Update-ModelServerSettings {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
         $options = Get-AllamaServerOptions -Model $model
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.auxiliarySections.serverSettings,$model.displayName)
+        Write-UiSection ("{0}: {1}" -f $UiContract.screens.serverSettings.title,$model.displayName)
         Write-Host '  Enter у параметра возвращает к профилю модели.' -ForegroundColor DarkGray
-        Write-UiMenuItem '1' 'GPU layers' "текущее: $($options.gpuLayers); auto зависит от сборки"
+        Write-UiMenuItem '1' $UiContract.actions.gpuLayers "текущее: $($options.gpuLayers); auto зависит от сборки"
         $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
         $fitState = if ($options.fit) { 'включён' } else { 'выключен' }
         $jinjaState = if ($options.jinja) { 'включены' } else { 'выключены' }
         $metricsState = if ($options.metrics) { 'включены' } else { 'выключены' }
-        Write-UiMenuItem '2' 'KV offload' $kvState
-        Write-UiMenuItem '3' 'Тип K-кэша' "текущее: $($options.cacheTypeK)"
-        Write-UiMenuItem '4' 'Тип V-кэша' "текущее: $($options.cacheTypeV)"
-        Write-UiMenuItem '5' 'Автоподбор памяти (fit)' $fitState
-        Write-UiMenuItem '6' 'Цель автоподбора' "текущее: $($options.fitTarget) MiB"
-        Write-UiMenuItem '7' 'Минимум контекста для fit' "текущее: $($options.fitContext) токенов"
-        Write-UiMenuItem '8' 'Параллельные слоты' "текущее: $($options.parallel)"
-        Write-UiMenuItem '9' 'Jinja шаблоны' $jinjaState
-        Write-UiMenuItem '10' 'Flash attention' "текущее: $($options.flashAttention)"
-        Write-UiMenuItem '11' 'Метрики' $metricsState
+        Write-UiMenuItem '2' $UiContract.actions.kvOffload $kvState
+        Write-UiMenuItem '3' $UiContract.actions.cacheTypeK "текущее: $($options.cacheTypeK)"
+        Write-UiMenuItem '4' $UiContract.actions.cacheTypeV "текущее: $($options.cacheTypeV)"
+        Write-UiMenuItem '5' $UiContract.actions.autoFitMemory $fitState
+        Write-UiMenuItem '6' $UiContract.actions.autoFitGoal "текущее: $($options.fitTarget) MiB"
+        Write-UiMenuItem '7' $UiContract.actions.minimumFitContext "текущее: $($options.fitContext) токенов"
+        Write-UiMenuItem '8' $UiContract.actions.parallelSlots "текущее: $($options.parallel)"
+        Write-UiMenuItem '9' $UiContract.actions.jinjaTemplates $jinjaState
+        Write-UiMenuItem '10' $UiContract.actions.flashAttention "текущее: $($options.flashAttention)"
+        Write-UiMenuItem '11' $UiContract.actions.metrics $metricsState
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери параметр'
@@ -600,7 +600,7 @@ while ($true) {
     Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
     Write-UiSection $UiContract.homeSections.system
     Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
-    Write-UiMenuItem '5' $UiContract.actions.syncApplications
+    Write-UiMenuItem '5' $UiContract.actions.syncConnectors
     Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
     Write-UiMenuItem '0' $UiContract.actions.exit -Muted
     Write-Host ''

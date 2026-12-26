@@ -21,8 +21,12 @@ window.allamaUiContract = {
   "screens": {
     "home": { "navigationLabel": "Главный экран" },
     "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели и профили" },
+    "modelSelection": { "title": "МОДЕЛИ", "navigationLabel": "Выбор модели" },
     "profile": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Профиль модели" },
-    "engine": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Управлять сборками llama.cpp" },
+    "profileSettings": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Изменить профиль" },
+    "serverSettings": { "title": "ПАРАМЕТРЫ LLAMA-SERVER", "navigationLabel": "Настройки llama-server" },
+    "engine": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Сборки движка" },
+    "engineVariants": { "title": "СБОРКИ ДВИЖКА", "navigationLabel": "Выбор сборки" },
     "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
     "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
     "updates": { "title": "ОБНОВЛЕНИЯ ALLAMA", "navigationLabel": "Обновления Allama" }
@@ -32,8 +36,7 @@ window.allamaUiContract = {
     "system": "СИСТЕМА"
   },
   "auxiliarySections": {
-    "actions": "ДЕЙСТВИЯ",
-    "serverSettings": "ПАРАМЕТРЫ LLAMA-SERVER"
+    "actions": "ДЕЙСТВИЯ"
   },
   "notices": {
     "updateAvailable": {
@@ -43,11 +46,11 @@ window.allamaUiContract = {
     }
   },
   "actions": {
-    "addModel": "Добавить GGUF с диска",
+    "addModel": "Добавить модель",
     "startModel": "Запустить модель",
     "modelsAndProfiles": "Модели и профили",
-    "manageEngineBuilds": "Управлять сборками llama.cpp",
-    "syncApplications": "Синхронизировать приложения",
+    "manageEngineBuilds": "Сборки движка",
+    "syncConnectors": "Синхронизировать коннекторы",
     "manageAppUpdates": "Обновления Allama",
     "checkAppUpdates": "Проверить обновления",
     "toggleAutoUpdateCheck": "Автоматическая проверка обновлений",
@@ -55,6 +58,23 @@ window.allamaUiContract = {
     "back": "Назад",
     "editProfile": "Изменить профиль",
     "serverSettings": "Настройки llama-server",
+    "profileName": "Имя модели",
+    "apiAlias": "API alias",
+    "port": "Порт",
+    "outputLimit": "Лимит вывода",
+    "reasoning": "Reasoning",
+    "modelPath": "Путь к GGUF",
+    "gpuLayers": "GPU layers",
+    "kvOffload": "KV offload",
+    "cacheTypeK": "Тип K-кэша",
+    "cacheTypeV": "Тип V-кэша",
+    "autoFitMemory": "Автоподбор памяти (fit)",
+    "autoFitGoal": "Цель автоподбора",
+    "minimumFitContext": "Минимум контекста для fit",
+    "parallelSlots": "Параллельные слоты",
+    "jinjaTemplates": "Jinja шаблоны",
+    "flashAttention": "Flash attention",
+    "metrics": "Метрики",
     "removeProfile": "Удалить профиль",
     "installOrUpdateEngine": "Установить или обновить сборку",
     "manageInstalledEngines": "Управлять установленными сборками",

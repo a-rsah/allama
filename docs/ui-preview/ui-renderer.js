@@ -53,5 +53,13 @@ window.allamaUiRenderer = {
       return String(values[key]);
     });
     return this.line(contract, notice.marker, text, notice.tone);
+  },
+
+  menuItem(contract, key, label, hint = '', muted = false) {
+    const indent = this.indent(contract);
+    const keyTone = muted ? 'separator' : 'action';
+    const labelTone = muted ? 'muted' : 'active';
+    const hintMarkup = hint ? `  <span class="${this.toneClass(contract, 'separator')}">${this.escapeHtml(hint)}</span>` : '';
+    return `${indent}<span class="${this.toneClass(contract, 'accent')}">&gt; </span><span class="${this.toneClass(contract, keyTone)}">[${this.escapeHtml(key)}] </span><span class="${this.toneClass(contract, labelTone)}">${this.escapeHtml(label)}</span>${hintMarkup}`;
   }
 };
