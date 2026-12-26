@@ -45,11 +45,15 @@ nav button[aria-current="page"] { color: #fff; background: #24354d; border-color
 .content { min-width: 0; }
 .terminal-wrap { overflow-x: auto; background: #090b0f; border: 1px solid #354258; border-radius: 7px; }
 pre { min-width: 78ch; min-height: 430px; margin: 0; padding: 22px 24px; color: #ddd; font: 14px/1.6 Consolas, "Cascadia Mono", monospace; white-space: pre; }
-.cyan { color: #5ee4e2; }
-.green { color: #52d66c; }
-.yellow { color: #f4d45c; }
-.red { color: #ff7777; }
-.dim { color: #87909d; }
+.allama-accent { color: var(--allama-accent); }
+.allama-separator { color: var(--allama-separator); }
+.allama-text { color: var(--allama-text); }
+.allama-muted { color: var(--allama-muted); }
+.allama-active { color: var(--allama-active); }
+.allama-action { color: var(--allama-action); }
+.allama-success { color: var(--allama-success); }
+.allama-warning { color: var(--allama-warning); }
+.allama-error { color: var(--allama-error); }
 
 @media (max-width: 760px) {
   main { grid-template-columns: 1fr; gap: 17px; }

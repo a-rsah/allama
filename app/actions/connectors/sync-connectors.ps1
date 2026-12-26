@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('Registry','Context')][string]$Mode = 'Registry',
     [string]$ModelId,
     [int]$ContextSize = 0,

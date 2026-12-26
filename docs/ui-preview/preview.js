@@ -1,12 +1,7 @@
 const fixtures = window.allamaPreviewFixtures;
-const screenNames = {
-  home: 'Главный экран',
-  models: 'Модели',
-  profile: 'Профиль модели',
-  engine: 'Сборки движка',
-  installed: 'Установленные сборки',
-  integrations: 'Интеграции'
-};
+const contract = window.allamaUiContract;
+const uiRenderer = window.allamaUiRenderer;
+const screenNames = Object.fromEntries(Object.entries(contract.screens).map(([id, screen]) => [id, screen.navigationLabel]));
 
 let activeScreen = 'home';
 const scenarioSelect = document.querySelector('#scenario');
@@ -14,20 +9,15 @@ const screenNavigation = document.querySelector('#screens');
 const terminal = document.querySelector('#terminal');
 
 function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[character]);
+  return uiRenderer.escapeHtml(value);
 }
 
-function line(marker, text, tone = 'dim') {
-  return `  <span class="${tone}">${escapeHtml(marker)}</span> ${escapeHtml(text)}`;
+function line(marker, text, tone = 'dim', textTone) {
+  return uiRenderer.line(contract, marker, text, tone, textTone);
 }
 
 function render() {
+  uiRenderer.applyTheme(contract);
   const fixture = fixtures[scenarioSelect.value];
   screenNavigation.innerHTML = Object.entries(screenNames)
     .map(([id, name]) => `<button type="button" data-screen="${id}" ${id === activeScreen ? 'aria-current="page"' : ''}>${escapeHtml(name)}</button>`)
@@ -40,15 +30,9 @@ function renderScreen(screen, fixture) {
   const rows = [];
 
   if (screen === 'home') {
-    rows.push(
-      '<span class="cyan">  +----------------------------------------------------------+</span>',
-      '<span class="cyan">  | ALLAMA                                        |</span>',
-      '<span class="dim">  | GGUF  /  llama.cpp  /  OpenCode                          |</span>',
-      '<span class="cyan">  +----------------------------------------------------------+</span>',
-      ''
-    );
+    rows.push(...uiRenderer.brandHeader(contract));
 
-    rows.push(line(fixture.engine ? '[ok]' : '[!]', `Движок: ${fixture.engine || 'не выбран'}`, fixture.engine ? 'green' : 'yellow'));
+    rows.push(line(fixture.engine ? '[ok]' : '[!]', `Движок: ${fixture.engine || 'не выбран'}`, fixture.engine ? 'green' : 'yellow', 'dim'));
     const availableModels = fixture.models.filter(model => model.state === 'доступна').length;
     let modelMarker = '[i]';
     let modelTone = 'dim';
@@ -68,29 +52,29 @@ function renderScreen(screen, fixture) {
         modelSummary = `${availableModels} из ${fixture.models.length} с доступными файлами; выбери движок`;
       }
     }
-    rows.push(line(modelMarker, `Модели: ${modelSummary}`, modelTone));
+    rows.push(line(modelMarker, `Модели: ${modelSummary}`, modelTone, 'dim'));
 
     const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
     const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
-    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone));
+    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
     if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
 
     rows.push(
       '',
-      '<span class="cyan">  &gt; МОДЕЛИ</span>',
-      line('[1]', 'Добавить GGUF с диска', 'yellow'),
-      line('[2]', 'Запустить модель', 'yellow'),
-      line('[3]', 'Модели и профили', 'yellow'),
+      ...uiRenderer.sectionHeading(contract, contract.homeSections.models),
+      line('[1]', contract.actions.addModel, 'yellow'),
+      line('[2]', contract.actions.startModel, 'yellow'),
+      line('[3]', contract.actions.modelsAndProfiles, 'yellow'),
       '',
-      '<span class="cyan">  &gt; СИСТЕМА</span>',
-      line('[4]', 'Сборки llama.cpp', 'yellow'),
-      line('[5]', 'Интеграции', 'yellow'),
-      line('[0]', 'Выход', 'dim'),
+      ...uiRenderer.sectionHeading(contract, contract.homeSections.system),
+      line('[4]', contract.actions.manageEngineBuilds, 'yellow'),
+      line('[5]', contract.actions.syncApplications, 'yellow'),
+      line('[0]', contract.actions.exit, 'dim'),
       '',
       line('>', 'Выбери действие', 'cyan')
     );
   } else if (screen === 'models') {
-    rows.push('<span class="cyan">  &gt; МОДЕЛИ</span>', '<span class="dim">  ------------------------------------------------------------</span>');
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.models.title));
     if (!fixture.models.length) rows.push(line('[i]', 'Моделей пока нет.', 'dim'));
     fixture.models.forEach((model, index) => {
       const tone = model.state === 'доступна' ? 'green' : 'red';
@@ -99,16 +83,16 @@ function renderScreen(screen, fixture) {
     });
     rows.push(
       '',
-      line(`[${fixture.models.length + 1}]`, 'Добавить GGUF с диска', 'yellow'),
-      line('[0]', 'Назад', 'dim'),
+      line(`[${fixture.models.length + 1}]`, contract.actions.addModel, 'yellow'),
+      line('[0]', contract.actions.back, 'dim'),
       '',
       line('>', 'Выбери модель или действие', 'cyan')
     );
   } else if (screen === 'profile') {
     const model = fixture.models[0];
-    rows.push(`<span class="cyan">  &gt; ПРОФИЛЬ МОДЕЛИ${model ? `: ${escapeHtml(model.name)}` : ''}</span>`, '<span class="dim">  ------------------------------------------------------------</span>');
+    rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.profile.title}${model ? `: ${model.name}` : ''}`));
     if (!model) {
-      rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'), '', line('[1]', 'Добавить GGUF с диска', 'yellow'), line('[0]', 'Назад', 'dim'));
+      rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'), '', line('[1]', contract.actions.addModel, 'yellow'), line('[0]', contract.actions.back, 'dim'));
     } else {
       const fileTone = model.state === 'доступна' ? 'green' : 'red';
       rows.push(
@@ -117,44 +101,44 @@ function renderScreen(screen, fixture) {
         line('Вывод', '8192 токенов', 'dim'),
         line('Reasoning', 'auto', 'dim'),
         '',
-        line('[1]', 'Запустить модель', 'yellow'),
-        line('[2]', 'Изменить профиль', 'yellow'),
-        line('[3]', 'Настройки llama-server', 'yellow'),
-        line('[4]', 'Удалить профиль', 'yellow'),
-        line('[0]', 'Назад', 'dim'),
+        line('[1]', contract.actions.startModel, 'yellow'),
+        line('[2]', contract.actions.editProfile, 'yellow'),
+        line('[3]', contract.actions.serverSettings, 'yellow'),
+        line('[4]', contract.actions.removeProfile, 'yellow'),
+        line('[0]', contract.actions.back, 'dim'),
         '',
         line('>', 'Выбери действие', 'cyan')
       );
     }
   } else if (screen === 'engine') {
-    rows.push('<span class="cyan">  &gt; СБОРКИ ДВИЖКА</span>', '<span class="dim">  ------------------------------------------------------------</span>');
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.engine.title));
     rows.push(line('Каталог', fixture.catalog, 'dim'), line('Проверен', fixture.checked, 'dim'), '');
     if (!fixture.installedEngines.length) rows.push(line('Сборки', 'не установлены', 'dim'));
     else fixture.installedEngines.forEach(build => {
       const selected = build === fixture.engine;
       rows.push(line(selected ? '[выбрана]' : '[установлена]', build, selected ? 'green' : 'dim'));
     });
-    rows.push('', line('[1]', 'Установить или обновить сборку', 'yellow'));
-    if (fixture.installedEngines.length) rows.push(line('[2]', 'Управлять установленными сборками', 'yellow'));
-    rows.push(line('[0]', 'Назад', 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', line('[1]', contract.actions.installOrUpdateEngine, 'yellow'));
+    if (fixture.installedEngines.length) rows.push(line('[2]', contract.actions.manageInstalledEngines, 'yellow'));
+    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
   } else if (screen === 'installed') {
-    rows.push('<span class="cyan">  &gt; УСТАНОВЛЕННЫЕ СБОРКИ</span>', '<span class="dim">  ------------------------------------------------------------</span>');
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.installed.title));
     if (!fixture.installedEngines.length) rows.push(line('[i]', 'Установленных сборок пока нет.', 'dim'));
     else fixture.installedEngines.forEach(build => {
       const selected = build === fixture.engine;
       rows.push(line(selected ? '[выбрана]' : '[установлена]', build, selected ? 'green' : 'dim'));
     });
-    rows.push('', line('[1]', 'Обновить установленные сборки', 'yellow'));
-    if (fixture.installedEngines.length > 1) rows.push(line('[2]', 'Выбрать активную сборку', 'yellow'));
-    if (fixture.engine) rows.push(line(fixture.installedEngines.length > 1 ? '[3]' : '[2]', 'Показать устройства выбранной сборки', 'yellow'));
-    rows.push(line('[0]', 'Назад', 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', line('[1]', contract.actions.updateInstalledEngines, 'yellow'));
+    if (fixture.installedEngines.length > 1) rows.push(line('[2]', contract.actions.selectActiveEngine, 'yellow'));
+    if (fixture.engine) rows.push(line(fixture.installedEngines.length > 1 ? '[3]' : '[2]', contract.actions.showEngineDevices, 'yellow'));
+    rows.push(line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
   } else {
-    rows.push('<span class="cyan">  &gt; ИНТЕГРАЦИИ</span>', '<span class="dim">  ------------------------------------------------------------</span>');
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.integrations.title));
     const connectorMarker = fixture.error ? '[!]' : fixture.connector === 'синхронизирован' ? '[ok]' : '[i]';
     const connectorTone = fixture.error ? 'yellow' : fixture.connector === 'синхронизирован' ? 'green' : 'dim';
-    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone));
+    rows.push(line(connectorMarker, `OpenCode: ${fixture.connector}`, connectorTone, 'dim'));
     if (fixture.error) rows.push(line('', `Причина: ${fixture.error}`, 'dim'));
-    rows.push('', line('[1]', 'Синхронизировать OpenCode', 'yellow'), line('[0]', 'Назад', 'dim'), '', line('>', 'Выбери действие', 'cyan'));
+    rows.push('', line('[1]', contract.actions.syncOpenCode, 'yellow'), line('[0]', contract.actions.back, 'dim'), '', line('>', 'Выбери действие', 'cyan'));
   }
 
   return rows.join('\n');

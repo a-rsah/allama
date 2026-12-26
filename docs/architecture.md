@@ -6,6 +6,7 @@
 
 - `start.cmd` передаёт управление `app/start-allama.ps1` относительно каталога приложения.
 - `app/start-allama.ps1` содержит минимальное консольное меню и вызывает actions.
+- `app/ui/allama-ui-contract.js` задаёт версию Allama, заголовки, подписи действий, отступы, разделитель и семантические цвета. `app/lib/allama-ui.psm1` предоставляет терминальные примитивы; `docs/ui-preview/ui-renderer.js` отображает тот же контракт в HTML.
 - `app/actions/models/`, `app/actions/engines/` и `app/actions/connectors/` разделяют операции по моделям, сборкам движка и интеграциям.
 - `app/lib/allama-state.psm1` определяет пути, начальный реестр, проверку схемы и атомарную запись.
 - `app/lib/allama-engine-catalog.psm1` читает stable release, связанный build tag, варианты assets и проверяет загружаемые архивы.

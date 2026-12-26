@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$ModelId,
     [Parameter(Mandatory = $true)][ValidateSet('GpuLayers','KvOffload','CacheTypeK','CacheTypeV','Fit','FitTarget','FitContext','Parallel','Jinja','FlashAttention','Metrics')][string]$Setting,
     [Parameter(Mandatory = $true)][string]$Value,

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$ConfigPath = (Join-Path (Join-Path $HOME '.config\opencode') 'opencode.json')
 )

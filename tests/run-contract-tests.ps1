@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function Assert-True {
@@ -52,6 +52,8 @@ try {
     Assert-True ($entries -contains 'start.cmd') 'Allama is at ZIP root'
     Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
+    Assert-True ($entries -contains 'app/lib/allama-ui.psm1') 'UI contract reader is packaged'
+    Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|\.git)(/|$)|^(engines|models)(/|$)|\.gguf($|\.)' })
@@ -66,6 +68,14 @@ try {
     $portableRoot = Join-Path $testRoot 'extracted app with spaces'
     [IO.Compression.ZipFile]::ExtractToDirectory($archivePath,$portableRoot)
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
+    Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
+    $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
+    Assert-Equal $uiContract.version '0.1.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
+    Assert-Equal $uiContract.actions.addModel 'Добавить GGUF с диска' 'Shared UI contract defines common screen actions'
+    Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
+    Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
+    Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $portablePrefix = [IO.Path]::GetFullPath($portableRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     Assert-True ([IO.Path]::GetFullPath($paths.Registry).StartsWith($portablePrefix,[StringComparison]::OrdinalIgnoreCase)) 'Registry is beside the extracted application'

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$SourcePath,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$Family,

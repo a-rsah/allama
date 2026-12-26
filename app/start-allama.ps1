@@ -1,7 +1,9 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Import-Module (Join-Path $PSScriptRoot 'lib\allama-state.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib\allama-ui.psm1') -Force
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 
 function Get-Registry { Read-AllamaRegistry -Paths $Paths }
 
@@ -12,10 +14,7 @@ function Get-RegisteredModels {
 
 function Write-UiSection {
     param([Parameter(Mandatory = $true)][string]$Title)
-    Write-Host ''
-    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
-    Write-Host $Title.ToUpperInvariant() -ForegroundColor Cyan
-    Write-Host '  ------------------------------------------------------------' -ForegroundColor DarkGray
+    Write-AllamaUiSection -Contract $UiContract -Title $Title
 }
 
 function Write-UiMenuItem {
@@ -25,17 +24,12 @@ function Write-UiMenuItem {
         [string]$Hint,
         [switch]$Muted
     )
-    $labelColor = if ($Muted) { 'Gray' } else { 'White' }
-    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
-    Write-Host ("[{0}] " -f $Key) -NoNewline -ForegroundColor $(if ($Muted) { 'DarkGray' } else { 'Yellow' })
-    Write-Host $Label -NoNewline -ForegroundColor $labelColor
-    if ($Hint) { Write-Host ("  $Hint") -ForegroundColor DarkGray }
-    else { Write-Host '' }
+    Write-AllamaUiMenuItem -Contract $UiContract -Key $Key -Label $Label -Hint $Hint -Muted:$Muted
 }
 
 function Read-UiChoice {
     param([string]$Prompt = 'Выбери пункт (Enter — назад)')
-    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
+    Write-AllamaUiPrompt -Contract $UiContract
     return Read-Host $Prompt
 }
 
@@ -43,7 +37,7 @@ function Read-ModelSelection {
     $models = @(Get-RegisteredModels)
     if ($models.Count -eq 0) {
         Write-Host ''
-        Write-UiSection 'Модели'
+        Write-UiSection $UiContract.screens.models.title
         Write-Host '  [!] Моделей пока нет.' -ForegroundColor Yellow
         Write-Host '      Выбери [1], чтобы добавить существующий GGUF с диска.' -ForegroundColor Gray
         return $null
@@ -66,11 +60,7 @@ function Read-ModelSelection {
 function Show-Overview {
     $registry = Get-Registry
     Clear-Host
-    Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
-    Write-Host '  | ALLAMA                                        |' -ForegroundColor Cyan
-    Write-Host '  | GGUF  /  llama.cpp  /  OpenCode                          |' -ForegroundColor Gray
-    Write-Host '  +----------------------------------------------------------+' -ForegroundColor DarkCyan
-    Write-Host ''
+    Write-AllamaUiBrandHeader -Contract $UiContract
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
     $engineReady = $false
     if ($selected) {
@@ -102,14 +92,7 @@ function Show-Overview {
 
 function Write-UiStatus {
     param([string]$State,[string]$Text)
-    $marker = switch ($State) {
-        'ok' { '[ok]'; 'Green' }
-        'warn' { '[!]'; 'Yellow' }
-        'off' { '[off]'; 'DarkGray' }
-        default { '[i]'; 'DarkGray' }
-    }
-    Write-Host ("  {0} " -f $marker[0]) -NoNewline -ForegroundColor $marker[1]
-    Write-Host $Text -ForegroundColor Gray
+    Write-AllamaUiStatus -Contract $UiContract -State $State -Text $Text
 }
 
 function Get-EngineState {
@@ -169,7 +152,7 @@ function Show-InstalledEngineManager {
         $installed = @($registry.engineBuilds.installed)
         if ($installed.Count -eq 0) { return }
         Clear-Host
-        Write-UiSection 'Установленные сборки'
+        Write-UiSection $UiContract.screens.installed.title
         foreach ($build in $installed) {
             $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
             $marker = if ($isSelected) { '[выбрана]' } else { '[установлена]' }
@@ -179,21 +162,21 @@ function Show-InstalledEngineManager {
         Write-Host ''
         $nextChoice = 1
         $updateChoice = [string]$nextChoice
-        Write-UiMenuItem $updateChoice 'Обновить установленные сборки'
+        Write-UiMenuItem $updateChoice $UiContract.actions.updateInstalledEngines
         $nextChoice++
         $selectChoice = $null
         if ($installed.Count -gt 1) {
             $selectChoice = [string]$nextChoice
-            Write-UiMenuItem $selectChoice 'Выбрать активную сборку'
+            Write-UiMenuItem $selectChoice $UiContract.actions.selectActiveEngine
             $nextChoice++
         }
         $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
         $deviceChoice = $null
         if ($selectedBuild) {
             $deviceChoice = [string]$nextChoice
-            Write-UiMenuItem $deviceChoice 'Показать устройства выбранной сборки'
+            Write-UiMenuItem $deviceChoice $UiContract.actions.showEngineDevices
         }
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         if ($choice -eq '0') { return }
@@ -238,7 +221,7 @@ function Show-EngineManager {
             $script:EngineCatalogNotice = $null
             $script:EngineCatalogNoticeDetail = $null
         }
-        Write-UiSection 'Сборки движка'
+        Write-UiSection $UiContract.screens.engine.title
         if ($registry.engineCatalog.stableTag) {
             Write-Host "  Каталог: $($registry.engineCatalog.stableTag) · build $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
         } else { Write-Host '  [!] Каталог ещё не загружен.' -ForegroundColor Yellow }
@@ -258,10 +241,10 @@ function Show-EngineManager {
                 Write-Host "$($build.displayName)  $($build.stableTag)" -ForegroundColor White
             }
         }
-        Write-UiSection 'Действия'
-        Write-UiMenuItem '1' 'Установить или обновить сборку'
-        if ($installed.Count -gt 0) { Write-UiMenuItem '2' 'Управлять установленными сборками' }
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiSection $UiContract.auxiliarySections.actions
+        Write-UiMenuItem '1' $UiContract.actions.installOrUpdateEngine
+        if ($installed.Count -gt 0) { Write-UiMenuItem '2' $UiContract.actions.manageInstalledEngines }
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
@@ -294,18 +277,18 @@ function Show-ModelActions {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
         if (-not $model) { return }
         Clear-Host
-        Write-UiSection ("Модель: {0}" -f $model.displayName)
+        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profile.title,$model.displayName)
         $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
         $fileState = if ($missingFiles -eq 0) { 'доступна' } else { 'файл не найден' }
         Write-Host ("  GGUF      : {0} [{1}]" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState) -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
         Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
         Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
         Write-Host ''
-        Write-UiMenuItem '1' 'Запустить модель'
-        Write-UiMenuItem '2' 'Изменить профиль'
-        Write-UiMenuItem '3' 'Настройки llama-server'
-        Write-UiMenuItem '4' 'Удалить профиль' 'GGUF останутся на диске'
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem '1' $UiContract.actions.startModel
+        Write-UiMenuItem '2' $UiContract.actions.editProfile
+        Write-UiMenuItem '3' $UiContract.actions.serverSettings
+        Write-UiMenuItem '4' $UiContract.actions.removeProfile 'GGUF останутся на диске'
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
@@ -331,7 +314,7 @@ function Show-ModelManager {
     while ($true) {
         $models = @(Get-RegisteredModels)
         Clear-Host
-        Write-UiSection 'Модели'
+        Write-UiSection $UiContract.screens.models.title
         if ($models.Count -eq 0) { Write-Host '  [i] Моделей пока нет.' -ForegroundColor DarkGray }
         else {
             for ($i = 0; $i -lt $models.Count; $i++) {
@@ -344,8 +327,8 @@ function Show-ModelManager {
             }
         }
         Write-Host ''
-        Write-UiMenuItem ([string]($models.Count + 1)) 'Добавить GGUF с диска'
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem ([string]($models.Count + 1)) $UiContract.actions.addModel
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери модель или действие'
         if (-not $choice -or $choice -eq '0') { return }
@@ -367,7 +350,7 @@ function Show-IntegrationManager {
         $registry = Get-Registry
         $connector = $registry.connectors.PSObject.Properties['opencode'].Value
         Clear-Host
-        Write-UiSection 'Интеграции'
+        Write-UiSection $UiContract.screens.integrations.title
         if (-not $connector.enabled) { Write-UiStatus -State 'off' -Text 'OpenCode: синхронизация выключена' }
         elseif ($connector.status -ceq 'synced') { Write-UiStatus -State 'ok' -Text 'OpenCode: синхронизирован' }
         elseif ($connector.status -ceq 'needs-sync') {
@@ -375,8 +358,8 @@ function Show-IntegrationManager {
             if ($connector.lastError) { Write-Host ("       Причина: {0}" -f $connector.lastError) -ForegroundColor DarkGray }
         } else { Write-UiStatus -State 'info' -Text 'OpenCode: ещё не синхронизирован' }
         Write-Host ''
-        Write-UiMenuItem '1' 'Синхронизировать OpenCode'
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem '1' $UiContract.actions.syncOpenCode
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         switch ($choice) {
@@ -399,7 +382,7 @@ function Update-ModelProfile {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
         if (-not $model) { return }
         Clear-Host
-        Write-UiSection ("Профиль: {0}" -f $model.displayName)
+        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profile.title,$model.displayName)
         $primaryFile = [IO.Path]::GetFileName([string]$model.primaryPath)
         $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
         $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
@@ -413,7 +396,7 @@ function Update-ModelProfile {
         Write-UiMenuItem '4' 'Лимит вывода' ("{0} токенов" -f $model.outputLimit)
         Write-UiMenuItem '5' 'Reasoning' $model.reasoning
         Write-UiMenuItem '6' 'Путь к GGUF' $primaryFile
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери поле (Enter — назад)'
         if (-not $choice -or $choice -eq '0') { return }
@@ -478,7 +461,7 @@ function Update-ModelServerSettings {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
         $options = Get-AllamaServerOptions -Model $model
         Clear-Host
-        Write-UiSection ("Параметры llama-server: {0}" -f $model.displayName)
+        Write-UiSection ("{0}: {1}" -f $UiContract.auxiliarySections.serverSettings,$model.displayName)
         Write-Host '  Enter у параметра возвращает к профилю модели.' -ForegroundColor DarkGray
         Write-UiMenuItem '1' 'GPU layers' "текущее: $($options.gpuLayers); auto зависит от сборки"
         $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
@@ -495,7 +478,7 @@ function Update-ModelServerSettings {
         Write-UiMenuItem '9' 'Jinja шаблоны' $jinjaState
         Write-UiMenuItem '10' 'Flash attention' "текущее: $($options.flashAttention)"
         Write-UiMenuItem '11' 'Метрики' $metricsState
-        Write-UiMenuItem '0' 'Назад' -Muted
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери параметр'
         if ($choice -eq '0' -or -not $choice) { return }
@@ -528,16 +511,14 @@ function Update-ModelServerSettings {
 
 while ($true) {
     Show-Overview
-    Write-UiSection 'Модели'
-    Write-UiMenuItem '1' 'Добавить GGUF с диска' 'зарегистрировать файл модели'
-    Write-UiMenuItem '2' 'Запустить модель' 'поднять локальный API-сервер'
-    Write-UiMenuItem '3' 'Модели и профили'
-    Write-UiSection 'Движок'
-    Write-UiMenuItem '4' 'Управлять сборками llama.cpp'
-    Write-UiSection 'Интеграции'
-    Write-UiMenuItem '5' 'Синхронизировать приложения' 'OpenCode'
-    Write-UiSection 'Сеанс'
-    Write-UiMenuItem '0' 'Выход' -Muted
+    Write-UiSection $UiContract.homeSections.models
+    Write-UiMenuItem '1' $UiContract.actions.addModel 'зарегистрировать файл модели'
+    Write-UiMenuItem '2' $UiContract.actions.startModel 'поднять локальный API-сервер'
+    Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
+    Write-UiSection $UiContract.homeSections.system
+    Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
+    Write-UiMenuItem '5' $UiContract.actions.syncApplications 'OpenCode'
+    Write-UiMenuItem '0' $UiContract.actions.exit -Muted
     Write-Host ''
     $choice = Read-UiChoice 'Выбери действие'
     try {

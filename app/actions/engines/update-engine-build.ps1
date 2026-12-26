@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$VariantId,
     [switch]$All,
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

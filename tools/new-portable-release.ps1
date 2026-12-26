@@ -21,6 +21,8 @@ $ReleaseFiles = @(
     'app/actions/connectors/sync-connectors.ps1',
     'app/lib/allama-state.psm1',
     'app/lib/allama-engine-catalog.psm1',
+    'app/lib/allama-ui.psm1',
+    'app/ui/allama-ui-contract.js',
     'connectors/opencode/connector.json',
     'connectors/opencode/sync-opencode.ps1',
     'connectors/opencode/sync-opencode-context.ps1',
