@@ -21,8 +21,8 @@ function Assert-Throws {
 $scriptFiles = @(
     Get-ChildItem (Join-Path $sourceRoot 'app') -Recurse -File -Include *.ps1,*.psm1
     Get-ChildItem (Join-Path $sourceRoot 'connectors') -Recurse -File -Include *.ps1,*.psm1
-    Get-Item (Join-Path $sourceRoot 'tools/new-portable-release.ps1')
-    Get-Item (Join-Path $sourceRoot 'tests\run-contract-tests.ps1')
+    Get-ChildItem (Join-Path $sourceRoot 'tools') -Recurse -File -Filter *.ps1
+    Get-ChildItem (Join-Path $sourceRoot 'tests') -Recurse -File -Filter *.ps1
 )
 foreach ($scriptFile in $scriptFiles) {
     $tokens = $null
@@ -59,7 +59,7 @@ try {
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     $startModelSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\actions\models\start-model.ps1') -Encoding UTF8 -Raw
-    Assert-True ($startModelSource.Contains('Clear-Host') -and $startModelSource.Contains('Write-AllamaUiSection -Contract $UiContract -Title $UiContract.screens.serverConsole.title') -and $startModelSource -notmatch '\+-- ЗАПУСК МОДЕЛИ') 'Model launch clears the previous screen and uses the shared section renderer without corner glyphs'
+    Assert-True ($startModelSource.Contains('Clear-Host') -and $startModelSource.Contains('Write-AllamaLaunchScreen -Model $Model') -and $startModelSource -notmatch '\+-- ЗАПУСК МОДЕЛИ') 'Model launch clears the previous screen and uses the shared section renderer without corner glyphs'
     Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
     Assert-True ($entries -contains 'app/actions/updates/install-app-update.ps1') 'One-click application updater is packaged'
     $updateSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\actions\updates\install-app-update.ps1') -Encoding UTF8 -Raw
@@ -123,17 +123,14 @@ try {
     Assert-Equal $uiContract.homeStatusStates.connectorsPending 'warn' 'Pending connector sync is an attention state on the home screen'
     Assert-Equal (Format-AllamaUiText 'Модели пока нет.') 'Модели пока нет' 'Shared text formatter removes terminal full stops'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
-    $terminalUiSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\lib\allama-ui.psm1') -Encoding UTF8 -Raw
-    Assert-True ($terminalUiSource.Contains('if ($Selectable)') -and $terminalUiSource.Contains("[string]`$Contract.layout.promptMarker + ' '")) 'Selectable list rows use the shared prompt marker while informational rows do not'
+
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
     Assert-Equal $uiContract.actions.manageIntegrations 'Интеграции' 'Home menu uses the label for the integrations screen'
     Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Восстановить интеграцию OpenCode' 'Shared UI contract defines the connector-specific repair action'
     $startSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\start-allama.ps1') -Encoding UTF8 -Raw
-    Assert-True ($startSource.Contains('$UiContract.homeStatusStates.modelsEmpty') -and $startSource.Contains('$UiContract.homeStatusStates.connectorsPending')) 'Runtime home summary uses semantic status mappings from the shared UI contract'
-    Assert-True ($startSource -notmatch "Write-UiDetail -Label 'API alias'.*models\[\$i\]") 'Model list omits API alias and port details'
-    Assert-True ($startSource -notmatch 'if \(\$models\.Count -gt 0\) \{ Write-Host' ) 'Model list rows lead directly into Back without an inserted blank row'
+
     Assert-True ($startSource.Contains('function Show-InstalledEngineBuild') -and $startSource.Contains('Show-InstalledEngineBuild -VariantId')) 'Runtime opens a per-build action screen from the installed list'
-    Assert-True ($startSource.Contains('$UiContract.actions.updateInstalledEngines') -and $startSource.Contains('$UiContract.actions.updateEngineBuild') -and $startSource.Contains('$UiContract.actions.activateEngineBuild') -and $startSource.Contains('($i + 2)')) 'Runtime keeps bulk update at [1] and selectable build rows starting at [2]'
+
     $runtimeStatusFiles = @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'app') -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psm1') }) + @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'connectors') -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psm1') })
     foreach ($runtimeStatusFile in $runtimeStatusFiles) {
         $runtimeStatusSource = Get-Content -LiteralPath $runtimeStatusFile.FullName -Encoding UTF8 -Raw
@@ -160,8 +157,8 @@ try {
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.engineVariants.navigationLabel)) 'Preview navigation includes engine variant selection'
     Assert-Equal $uiContract.screens.models.navigationLabel $uiContract.actions.modelsAndProfiles 'Preview uses the actual models menu label'
     Assert-Equal $uiContract.screens.engine.navigationLabel $uiContract.actions.manageEngineBuilds 'Preview uses the actual engine menu label'
-    Assert-Equal $uiContract.screens.downloadProgress.navigationLabel 'Прогресс скачивания' 'Preview includes the shared download progress component'
-    Assert-Equal (@($uiContract.screens.downloadProgress.parentScreens) -join ',') 'engine,updates' 'Preview shows shared download progress under both callers'
+    Assert-Equal (@($uiContract.screens.downloadProgress.parentScreens) -join ',') 'engineVariants,installUpdate' 'Progress is nested under the actual selection and confirmation steps'
+
     Assert-Equal $uiContract.notices.updateAvailable.marker $uiContract.statuses.info.marker 'Update notice uses the shared info symbol'
     Assert-Equal $uiContract.notices.updateAvailable.tone 'muted' 'Shared UI contract defines the update notice tone'
     Assert-Equal $uiContract.statuses.ok.marker '✓' 'Shared UI contract uses a checkmark for success'
@@ -170,22 +167,11 @@ try {
     Assert-Equal $uiContract.statuses.info.marker '●' 'Shared UI contract uses a symbol for informational status'
     Assert-Equal $uiContract.statuses.error.marker '×' 'Shared UI contract defines the error symbol'
     Assert-True ([string]$uiContract.notices.updateAvailable.template -match '\{version\}') 'Shared UI contract defines the version placeholder for update notices'
-    $previewFixtures = Get-Content -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -Encoding UTF8 -Raw
-    Assert-True ($previewFixtures.Contains('fresh: {') -and $previewFixtures -match "updateAvailable:\s*'\d+\.\d+\.\d+'") 'First-run preview scenario includes a sample update notice'
-    Assert-True ($previewFixtures.Contains('window.allamaServerConsolePreview')) 'Model console design preview uses dedicated sample events'
-    Assert-True ($previewFixtures.Contains("serverWebUiState: 'available'") -and $previewFixtures.Contains("serverWebUiState: 'missing'") ) 'Model console preview includes available and missing web UI states'
+    Assert-True ($entries -contains 'app/lib/allama-screens.psm1') 'Shared screen functions are packaged'
+    & (Join-Path $sourceRoot 'tests\test-ui.ps1') -ProjectRoot $sourceRoot -PortableRoot $portableRoot
+
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
-    Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
-    Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
-    $previewRendererSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -Encoding UTF8 -Raw
-    Assert-True ($previewRendererSource.Contains('menuItem(contract, key, label') -and $previewRendererSource.Contains('contract.layout.promptMarker') -and $previewRendererSource.Contains('listItem(contract, index, label, stateName, selectable = false)') -and $previewRendererSource.Contains('detail(contract, label, value)') -and $previewRendererSource.Contains('progressBar(contract, action, name, fraction, detail)')) 'Preview implements the shared menu, list, detail, and progress components'
-    $previewSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\preview.js') -Encoding UTF8 -Raw
-    Assert-True ($previewSource.Contains('contract.homeStatusStates.modelsEmpty') -and $previewSource.Contains('contract.homeStatusStates.connectorsPending')) 'Preview home summary uses semantic status mappings from the shared UI contract'
-    Assert-True ($previewSource.Contains("screen === 'installedBuild'") -and $previewSource.Contains('contract.actions.updateEngineBuild') -and $previewSource.Contains('contract.actions.activateEngineBuild')) 'Preview includes the nested installed build action screen'
-    Assert-True ($previewSource -notmatch "if \(fixture\.models\.length\) rows\.push\(''\)") 'Model preview rows lead directly into Back without an inserted blank row'
-    Assert-True ($previewSource.Contains('contract.actions.installAppUpdate')) 'Update preview exposes the in-app installation action'
-    Assert-True ($previewSource.Contains('contract.screens.serverConsole.title') -and $previewSource.Contains("uiRenderer.detail(contract, 'Веб-чат', webUiLine)") -and $previewSource.Contains('uiRenderer.progressBar(')) 'Preview uses the shared launch title, web UI detail, and progress renderer'
-    Assert-True ($previewSource -notmatch 'fixture\.catalog\}\s*·\s*build\s*\$\{fixture\.buildTag\}') 'Engine variant preview does not repeat the binary build tag'
+
     $downloadSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\lib\allama-download.psm1') -Encoding UTF8 -Raw
     Assert-True ($downloadSource.Contains('$script:AllamaUiContract.progress') -and -not $downloadSource.Contains('[ConsoleColor]::Cyan') -and -not $downloadSource.Contains("'#' *")) 'Terminal progress reads bar characters and tone from the shared UI contract'
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
@@ -501,6 +487,7 @@ try {
     $model = @($registry.models | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
     Assert-Equal $model.apiAlias 'contract-local' 'API alias can be configured'
     Assert-Equal $model.port 9942 'Server port can be configured'
+    Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -ApiAlias 'Uppercase' } 'Edited alias follows the lowercase prompt'
     $registeredCount = $registry.models.Count
     Assert-Throws { & (Join-Path $portableRoot 'app\actions\models\update-model.ps1') -ProjectRoot $portableRoot -ModelId $model.id -PrimaryPath (Join-Path $fixtureRoot 'missing.gguf') } 'A model cannot be rebound to a missing file'
     $afterRejectedUpdate = Read-AllamaRegistry -Paths $paths
@@ -584,7 +571,7 @@ try {
     $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'
 
-    Write-Host 'PASS: syntax, JSON, process stdout/stderr capture and formatting, schema rejection, GGUF/model actions, connector ownership/backups, safe app-update archive and apply, flat ZIP, and checksum.' -ForegroundColor Green
+    Write-Host 'PASS: syntax, JSON, CLI navigation, screen preview, process stdout/stderr capture and formatting, schema rejection, GGUF/model actions, connector ownership/backups, safe app-update archive and apply, flat ZIP, and checksum.' -ForegroundColor Green
 } finally {
     $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
     $systemTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())

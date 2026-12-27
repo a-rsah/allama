@@ -93,7 +93,7 @@ if ($configExisted) {
         $Config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
         Write-Host ''
         Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Конфиг OpenCode пустой или имеет неверный формат.'
-        Write-Host '      Перед синхронизацией исходный файл будет сохранён, а структура восстановлена.' -ForegroundColor Gray
+        Write-AllamaUiText -Contract $UiContract -Tone 'muted' -Text 'Перед синхронизацией исходный файл будет сохранён, а структура восстановлена'
     }
 } else { $Config = [pscustomobject]@{} }
 if (-not $Config.'$schema') { Set-ObjectProperty -Object $Config -Name '$schema' -Value $Template.'$schema' }
@@ -148,7 +148,7 @@ if ($changed) {
         $backupName = "opencode.json.backup.$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').$PID.$([guid]::NewGuid().ToString('N'))"
         $backupPath = Join-Path $backupDirectory $backupName
         Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
-        Write-Host "Резервная копия OpenCode: $backupPath" -ForegroundColor DarkGray
+        Write-AllamaUiDetail -Contract $UiContract -Label 'Копия' -Value $backupPath
     }
     Write-AllamaJsonAtomic -Path $ConfigPath -Value $Config
 }

@@ -10,6 +10,7 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-screens.psm1')
 $UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 if (-not $SourcePath) {
@@ -21,11 +22,11 @@ if (-not $SourcePath) {
         if ($picker.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $SourcePath = $picker.FileName }
     } catch {
         Write-Host ''
-        Write-AllamaUiPrompt -Contract $UiContract -Text 'Полный путь к GGUF-файлу'
+        Write-AllamaUiPrompt -Contract $UiContract -Text 'Полный путь к GGUF-файлу (Enter — отмена)'
         $SourcePath = Read-Host
     }
 }
-if (-not $SourcePath) { throw 'Файл модели не выбран.' }
+if (-not $SourcePath) { Write-AllamaUiStatus -Contract $UiContract -State 'off' -Text 'Регистрация отменена'; return }
 $SourcePath = (Resolve-Path -LiteralPath $SourcePath -ErrorAction Stop).Path
 $sourceFiles = @(Get-GGUFSegmentSet -SourcePath $SourcePath | Sort-Object Name)
 $primaryPath = [IO.Path]::GetFullPath($sourceFiles[0].FullName)
@@ -40,15 +41,13 @@ $parameterDefault = if ($parameterMatch.Success) { $parameterMatch.Value.ToUpper
 $familyDefault = if ($parameterMatch.Success) { $withoutQuant.Substring(0,$parameterMatch.Index).TrimEnd('-','_',' ') } else { $withoutQuant }
 function Read-ModelField {
     param([Parameter(Mandatory = $true)][string]$Label,[string]$DefaultValue)
-    $prompt = if ($DefaultValue) { "$Label (Enter = $DefaultValue)" } else { "$Label (значение не распознано, введи вручную)" }
-    Write-AllamaUiPrompt -Contract $UiContract -Text $prompt
+    Write-AllamaModelField -Label $Label -DefaultValue $DefaultValue
     return Read-Host
 }
 if (-not $Family) {
     Write-Host ''
-    Write-AllamaUiText -Contract $UiContract -Text 'Параметры ниже распознаны по имени файла' -Tone 'muted'
-    Write-AllamaUiText -Contract $UiContract -Text 'Нажми Enter, чтобы принять значение, или введи своё' -Tone 'separator'
-    $Family = Read-ModelField -Label 'Семейство' -DefaultValue $familyDefault
+    Write-AllamaRegistrationScreen -Family $familyDefault
+    $Family = Read-Host
 }
 if (-not $Family) { $Family = $familyDefault }
 if (-not $ParameterCount) { $ParameterCount = Read-ModelField -Label 'Параметры' -DefaultValue $parameterDefault }

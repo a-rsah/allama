@@ -46,7 +46,7 @@ function Get-UpdateArchiveEntries {
             if ($totalLength -gt 268435456) { throw 'Распакованный архив превышает допустимый размер 256 MiB.' }
             $entries += [pscustomobject]@{ EntryName = $entry.FullName; RelativePath = $relativePath }
         }
-        foreach ($requiredPath in @('start.cmd','app/start-allama.ps1','app/actions/updates/check-app-updates.ps1','app/actions/updates/install-app-update.ps1','app/lib/allama-state.psm1','app/ui/allama-ui-contract.js')) {
+        foreach ($requiredPath in @('start.cmd','app/start-allama.ps1','app/actions/updates/check-app-updates.ps1','app/actions/updates/install-app-update.ps1','app/lib/allama-state.psm1','app/lib/allama-ui.psm1','app/lib/allama-screens.psm1','app/ui/allama-ui-contract.js')) {
             if (-not $seen.Contains($requiredPath)) { throw "В архиве отсутствует обязательный файл: $requiredPath" }
         }
         return $entries

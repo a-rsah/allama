@@ -27,7 +27,7 @@ function Format-AllamaUiText {
     [CmdletBinding()]
     param([AllowEmptyString()][string]$Text)
     $formatted = $Text.Trim()
-    return [regex]::Replace($formatted,'\.$','')
+    return [regex]::Replace($formatted,'(?<!\.)\.$','')
 }
 
 function Get-AllamaUiToneColor {
@@ -48,21 +48,24 @@ function Write-AllamaUiDetail {
     param([Parameter(Mandatory = $true)][object]$Contract,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value)
     $width = [Math]::Max(1,[int]$Contract.layout.detailLabelWidth)
     $labelText = Format-AllamaUiText -Text $Label
-    $valueText = Format-AllamaUiText -Text $Value
+    $valueText = $Value
     Write-Host ((Get-AllamaUiIndent -Contract $Contract) + $labelText.PadRight($width) + ' : ' + $valueText) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'text')
 }
 
 function Write-AllamaUiListItem {
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][object]$Contract,[Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State,[switch]$Selectable)
+    param([Parameter(Mandatory = $true)][object]$Contract,[string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State,[switch]$Selectable)
     $stateProperty = $Contract.listStates.PSObject.Properties[$State]
     if (-not $stateProperty) { throw "UI list state '$State' is missing from the shared contract." }
     $stateDefinition = $stateProperty.Value
     $prefix = Get-AllamaUiIndent -Contract $Contract
-    if ($Selectable) { $prefix += [string]$Contract.layout.promptMarker + ' ' }
+    if ($Selectable) {
+        if (-not $Index) { throw 'Selectable rows require an index.' }
+        $prefix += [string]$Contract.layout.promptMarker + ' '
+    }
     Write-Host $prefix -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'accent')
-    Write-Host ("[{0}] " -f $Index) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'action')
-    Write-Host (Format-AllamaUiText -Text $Label) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'active')
+    if ($Selectable) { Write-Host ("[{0}] " -f $Index) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'action') }
+    Write-Host $Label -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'active')
     Write-Host ("  {0}" -f (Format-AllamaUiText -Text ([string]$stateDefinition.label))) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone ([string]$stateDefinition.tone))
 }
 
@@ -81,7 +84,6 @@ function Write-AllamaUiSection {
         [Parameter(Mandatory = $true)][string]$Title
     )
     $indent = Get-AllamaUiIndent -Contract $Contract
-    Write-Host ''
     Write-Host ($indent + $Title.ToUpperInvariant()) -ForegroundColor ([string]$Contract.tones.accent.terminal)
     Write-Host (Get-AllamaUiSeparator -Contract $Contract) -ForegroundColor ([string]$Contract.tones.separator.terminal)
 }
@@ -99,7 +101,7 @@ function Write-AllamaUiMenuItem {
     Write-Host ($indent + [string]$Contract.layout.promptMarker + ' ') -NoNewline -ForegroundColor ([string]$Contract.tones.accent.terminal)
     Write-Host ("[{0}] " -f $Key) -NoNewline -ForegroundColor $(if ($Muted) { Get-AllamaUiToneColor -Contract $Contract -Tone 'separator' } else { Get-AllamaUiToneColor -Contract $Contract -Tone 'action' })
     Write-Host (Format-AllamaUiText -Text $Label) -NoNewline -ForegroundColor $labelColor
-    if ($Hint) { Write-Host ("  {0}" -f (Format-AllamaUiText -Text $Hint)) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'separator') }
+    if ($Hint) { Write-Host ("  {0}" -f $Hint) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'separator') }
     else { Write-Host '' }
 }
 
@@ -145,4 +147,16 @@ function Write-AllamaUiPrompt {
     if ($Text) { Write-Host ((Format-AllamaUiText -Text $Text) + ' ') -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'text') }
 }
 
-Export-ModuleMember -Function Get-AllamaUiContract, Get-AllamaUiSeparator, Format-AllamaUiText, Get-AllamaUiToneColor, Write-AllamaUiText, Write-AllamaUiDetail, Write-AllamaUiListItem, Write-AllamaUiBrandHeader, Write-AllamaUiSection, Write-AllamaUiMenuItem, Write-AllamaUiStatus, Write-AllamaUiNotice, Write-AllamaUiPrompt
+function Read-AllamaMenuChoice {
+    param([Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)][int]$Maximum)
+    while ($true) {
+        $answer = Read-Host
+        if ($null -eq $answer) { throw 'Поток ввода закрыт.' }
+        $number = 0
+        if ($answer -cmatch '^(0|[1-9][0-9]*)$' -and [int]::TryParse($answer,[ref]$number) -and $number -le $Maximum) { return $answer }
+        if ($answer) { Write-AllamaUiStatus -Contract $Contract -State 'warn' -Text 'Выбери номер из меню' }
+        Write-AllamaUiPrompt -Contract $Contract -Text 'Введи номер'
+    }
+}
+
+Export-ModuleMember -Function Read-AllamaMenuChoice, Get-AllamaUiContract, Get-AllamaUiSeparator, Format-AllamaUiText, Get-AllamaUiToneColor, Write-AllamaUiText, Write-AllamaUiDetail, Write-AllamaUiListItem, Write-AllamaUiBrandHeader, Write-AllamaUiSection, Write-AllamaUiMenuItem, Write-AllamaUiStatus, Write-AllamaUiNotice, Write-AllamaUiPrompt

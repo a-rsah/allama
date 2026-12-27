@@ -257,4 +257,25 @@ function Complete-AllamaServerConsoleProgress {
     if ($State.ProgressVisible) { Write-Host ''; $State.ProgressVisible = $false; $State.ProgressLineLength = 0 }
 }
 
-Export-ModuleMember -Function New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, ConvertFrom-AllamaServerSlots, Test-AllamaServerWebUiResponse, Get-AllamaServerWebUiStatus, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress
+function Write-AllamaServerStartup {
+    param($State, $Contract)
+    Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Запускаю сервер, загружаю модель и подбираю контекст…' })
+}
+
+function Write-AllamaServerReady {
+    param($State, $Contract, [int]$ActualContext)
+    Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = "Модель готова · контекст $ActualContext токенов" })
+}
+
+function Write-AllamaWebUiStatus {
+    param($State, $Contract, $WebUiStatus, [uri]$WebUiUri)
+    if ($webUiStatus.Available) {
+        Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = "Веб-чат · $webUiUri" })
+    } elseif ($webUiStatus.State -ceq 'missing') {
+        Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Веб-чат не включён в эту сборку движка' })
+    } else {
+        Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Не удалось проверить встроенный веб-чат; API продолжает работать' })
+    }
+}
+
+Export-ModuleMember -Function Write-AllamaServerStartup, Write-AllamaServerReady, Write-AllamaWebUiStatus, New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, ConvertFrom-AllamaServerSlots, Test-AllamaServerWebUiResponse, Get-AllamaServerWebUiStatus, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress

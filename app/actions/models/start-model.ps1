@@ -5,9 +5,10 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
-Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-screens.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-process-output.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-server-console.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1')
 $UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
@@ -33,15 +34,7 @@ if ($ExistingListener) {
 $ServerOptions = Get-AllamaServerOptions -Model $Model
 $Arguments = New-AllamaServerArguments -Model $Model -Backend $Build.backend
 Clear-Host
-Write-AllamaUiSection -Contract $UiContract -Title $UiContract.screens.serverConsole.title
-Write-AllamaUiDetail -Contract $UiContract -Label 'Модель' -Value $Model.displayName
-Write-AllamaUiDetail -Contract $UiContract -Label 'Сборка' -Value ("{0} · {1} (build {2})" -f $Build.displayName,$Build.stableTag,$Build.buildTag)
-if ($ServerOptions.fit) { Write-AllamaUiDetail -Contract $UiContract -Label 'Контекст' -Value ("авто, минимум {0} токенов" -f $ServerOptions.fitContext) }
-else { Write-AllamaUiDetail -Contract $UiContract -Label 'Контекст' -Value 'fit выключен, значение задаёт движок и модель' }
-Write-AllamaUiDetail -Contract $UiContract -Label 'API' -Value ("http://127.0.0.1:{0}/v1" -f $Port)
-$fitState = if ($ServerOptions.fit) { 'вкл' } else { 'выкл' }
-$kvState = if ($ServerOptions.kvOffload) { 'вкл' } else { 'выкл' }
-Write-AllamaUiDetail -Contract $UiContract -Label 'GPU layers' -Value ("{0} · fit {1} · KV offload {2}" -f $ServerOptions.gpuLayers,$fitState,$kvState)
+Write-AllamaLaunchScreen -Model $Model -Build $Build -ServerOptions $ServerOptions
 
 function Write-AllamaCapturedServerLine {
     param([Parameter(Mandatory = $true)]$State,[Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)]$Record)
@@ -64,7 +57,7 @@ $StartInfo.RedirectStandardError = $true
 $ServerProcess = New-Object Diagnostics.Process
 $ServerProcess.StartInfo = $StartInfo
 $ConsoleState = New-AllamaServerConsoleState
-Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Запускаю сервер, загружаю модель и подбираю контекст...' })
+Write-AllamaServerStartup -State $ConsoleState -Contract $UiContract
 $serverProcessStarted = $false
 try {
     if (-not $ServerProcess.Start()) { throw 'Не удалось запустить llama-server.' }
@@ -97,16 +90,10 @@ try {
     }
     if (-not $serverReady) { throw 'llama-server не сообщил подобранный контекст через /props.' }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
-    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = "Модель готова · контекст $ActualContext токенов" })
+    Write-AllamaServerReady -State $ConsoleState -Contract $UiContract -ActualContext $ActualContext
     $webUiUri = [uri]("http://127.0.0.1:{0}/" -f $Port)
     $webUiStatus = Get-AllamaServerWebUiStatus -Uri $webUiUri
-    if ($webUiStatus.Available) {
-        Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = "Веб-чат · $webUiUri" })
-    } elseif ($webUiStatus.State -ceq 'missing') {
-        Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Веб-чат не включён в эту сборку движка' })
-    } else {
-        Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Не удалось проверить встроенный веб-чат; API продолжает работать' })
-    }
+    Write-AllamaWebUiStatus -State $ConsoleState -Contract $UiContract -WebUiStatus $webUiStatus -WebUiUri $webUiUri
     & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
     $nextSlotsPoll = [DateTime]::MinValue
     $slotPollFailures = 0

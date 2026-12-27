@@ -36,8 +36,8 @@ if ($PSBoundParameters.ContainsKey('PrimaryPath')) {
     $Model.files = @($sourceFiles | ForEach-Object { [IO.Path]::GetFullPath($_.FullName) })
 }
 if ($PSBoundParameters.ContainsKey('ApiAlias')) {
-    if ($ApiAlias -notmatch '^[a-z0-9][a-z0-9._-]{0,127}$') { throw 'API alias must use lowercase letters, digits, dot, underscore, and hyphen.' }
-    if (@($Registry.models | Where-Object { $_.id -cne $Model.id -and $_.apiAlias -ceq $ApiAlias }).Count -gt 0) { throw "API alias '$ApiAlias' is already used by another model." }
+    if ($ApiAlias -cnotmatch '^[a-z0-9][a-z0-9._-]{0,127}$') { throw 'API alias должен начинаться с латинской буквы или цифры · допустимы a–z, 0–9, точка, дефис и подчёркивание · до 128 символов' }
+    if (@($Registry.models | Where-Object { $_.id -cne $Model.id -and $_.apiAlias -ceq $ApiAlias }).Count -gt 0) { throw "API alias '$ApiAlias' уже используется другой моделью." }
     $Model.apiAlias = $ApiAlias
 }
 if ($PSBoundParameters.ContainsKey('Port')) {

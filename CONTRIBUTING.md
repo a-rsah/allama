@@ -18,6 +18,8 @@
 
 ## Проверки
 
+При изменениях CLI сверь [стиль и карту экранов](docs/cli-design.md), выполни `.\tools\export-ui-preview.ps1` и добавь обновлённый `docs/ui-preview/screens.js` вместе с исходниками.
+
 Запусти контрактный набор обеими версиями PowerShell из корня репозитория:
 
 ```powershell

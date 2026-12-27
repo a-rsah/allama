@@ -2,6 +2,7 @@
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Import-Module (Join-Path $PSScriptRoot 'lib\allama-state.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'lib\allama-ui.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib\allama-screens.psm1') -Force
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 
@@ -15,8 +16,12 @@ function Get-UpdatePreferenceValue {
 }
 
 function Get-RegisteredModels {
-    $registry = Get-Registry
-    return @($registry.models | Sort-Object displayName)
+    param($Registry = (Get-Registry))
+    foreach ($model in @($Registry.models | Sort-Object displayName)) {
+        $missing = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+        # Keep presentation state out of the registry.
+        $model | Select-Object *, @{Name='available'; Expression={ $missing.Count -eq 0 }}
+    }
 }
 
 function Get-ConnectorStates {
@@ -45,170 +50,86 @@ function Get-ConnectorStates {
     return @($states | Sort-Object DisplayName)
 }
 
-function Write-UiSection {
-    param([Parameter(Mandatory = $true)][string]$Title)
-    Write-AllamaUiSection -Contract $UiContract -Title $Title
-}
-
-function Write-UiMenuItem {
-    param(
-        [Parameter(Mandatory = $true)][string]$Key,
-        [Parameter(Mandatory = $true)][string]$Label,
-        [string]$Hint,
-        [switch]$Muted
-    )
-    Write-AllamaUiMenuItem -Contract $UiContract -Key $Key -Label $Label -Hint $Hint -Muted:$Muted
-}
-
-function Write-UiText {
-    param([Parameter(Mandatory = $true)][string]$Text,[string]$Tone = 'text')
-    Write-AllamaUiText -Contract $UiContract -Text $Text -Tone $Tone
-}
-
-function Write-UiDetail {
-    param([Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$Value)
-    Write-AllamaUiDetail -Contract $UiContract -Label $Label -Value $Value
-}
-
-function Write-UiListItem {
-    param([Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State,[switch]$Selectable)
-    Write-AllamaUiListItem -Contract $UiContract -Index $Index -Label $Label -State $State -Selectable:$Selectable
-}
-
 function Read-UiChoice {
-    param([string]$Prompt = 'Выбери пункт (Enter — назад)')
+    param([string]$Prompt)
     Write-AllamaUiPrompt -Contract $UiContract -Text $Prompt
     return Read-Host
 }
 
+function Invoke-UiOperation {
+    param([scriptblock]$Action)
+    try { & $Action }
+    catch { Write-AllamaUiStatus -Contract $UiContract -State 'error' -Text $_.Exception.Message }
+    if (-not $script:ExitAfterAppUpdate) {
+        Write-Host ''
+        [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+    }
+}
+
 function Show-Overview {
     $registry = Get-Registry
-    Clear-Host
-    Write-AllamaUiBrandHeader -Contract $UiContract
-    $availableUpdate = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
-    if ($availableUpdate -and ([version]$availableUpdate -gt [version]$UiContract.version)) {
-        Write-AllamaUiNotice -Contract $UiContract -Name 'updateAvailable' -Values @{ version = $availableUpdate }
-    }
+    $updateResult = $null
     $updateResultPath = Join-Path $Paths.Staging 'app-update-result.json'
     if (Test-Path -LiteralPath $updateResultPath -PathType Leaf) {
         try {
             $updateResult = Get-Content -LiteralPath $updateResultPath -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
-            $resultState = if ($updateResult.state -ceq 'installed') { 'ok' } else { 'warn' }
-            Write-UiStatus -State $resultState -Text ([string]$updateResult.message)
             Remove-Item -LiteralPath $updateResultPath -Force
-        } catch { Write-UiStatus -State 'warn' -Text 'Не удалось прочитать результат обновления Allama.' }
+        } catch { $updateResult = @{ state = 'failed'; message = 'Не удалось прочитать результат обновления Allama.' } }
     }
     $selected = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
     $engineReady = $false
     if ($selected) {
         $serverPath = Join-Path (Join-Path $Paths.Engines $selected.relativePath) 'llama-server.exe'
         $engineReady = Test-Path -LiteralPath $serverPath -PathType Leaf
-        if ($engineReady) { $engineStatus = $UiContract.homeStatusStates.engineReady; $engineSummary = "Движок: {0} · {1} (build {2})" -f $selected.displayName,$selected.stableTag,$selected.buildTag }
-        else { $engineStatus = $UiContract.homeStatusStates.engineUnavailable; $engineSummary = "Движок: не найден llama-server.exe для {0}" -f $selected.displayName }
     }
-    else { $engineStatus = $UiContract.homeStatusStates.engineUnavailable; $engineSummary = 'Движок: не выбран' }
-    $models = @($registry.models)
-    $availableModels = @($models | Where-Object {
-        $missingFiles = @($_.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        $missingFiles -eq 0
-    })
-    if ($models.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.modelsEmpty -Text 'Модели: пока нет зарегистрированных GGUF' }
-    elseif ($availableModels.Count -lt $models.Count -and $engineReady) { Write-UiStatus -State $UiContract.homeStatusStates.modelsUnavailable -Text ("Модели: {0} из {1} готовы к запуску; проверь остальные GGUF" -f $availableModels.Count,$models.Count) }
-    elseif ($availableModels.Count -lt $models.Count) { Write-UiStatus -State $UiContract.homeStatusStates.modelsUnavailable -Text ("Модели: {0} из {1} с доступными файлами; у остальных GGUF не найден" -f $availableModels.Count,$models.Count) }
-    elseif (-not $engineReady) { Write-UiStatus -State $UiContract.homeStatusStates.modelsWaitingForEngine -Text ("Модели: {0} из {1} с доступными файлами; выбери движок для запуска" -f $availableModels.Count,$models.Count) }
-    else { Write-UiStatus -State $UiContract.homeStatusStates.modelsReady -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
-    Write-UiStatus -State $engineStatus -Text $engineSummary
+    $models = @(Get-RegisteredModels -Registry $registry)
     $connectors = @(Get-ConnectorStates -Registry $registry)
-    $enabledConnectors = @($connectors | Where-Object { $_.Enabled })
-    $connectorsNeedingSync = @($enabledConnectors | Where-Object { $_.Status -ceq 'needs-sync' })
-    if ($connectors.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.connectorsUnconfigured -Text 'Коннекторы: ещё не настроены' }
-    elseif ($enabledConnectors.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.connectorsDisabled -Text 'Коннекторы: все выключены' }
-    elseif ($connectorsNeedingSync.Count -gt 0) {
-        Write-UiStatus -State $UiContract.homeStatusStates.connectorsNeedsSync -Text ("Коннекторы: нужна синхронизация ({0} из {1})" -f $connectorsNeedingSync.Count,$enabledConnectors.Count)
-    }
-    elseif (@($enabledConnectors | Where-Object { $_.Status -ne 'synced' }).Count -eq 0) {
-        Write-UiStatus -State $UiContract.homeStatusStates.connectorsReady -Text ("Коннекторы: синхронизированы ({0})" -f $enabledConnectors.Count)
-    }
-    else { Write-UiStatus -State $UiContract.homeStatusStates.connectorsPending -Text ("Коннекторы: ожидают синхронизации ({0})" -f $enabledConnectors.Count) }
+    Clear-Host
+    Write-AllamaHomeScreen -Models $models -Selected $selected -EngineReady $engineReady -Connectors $connectors -Preferences $registry.preferences -UpdateResult $updateResult
 }
 
 function Show-AppUpdateManager {
     while ($true) {
         $registry = Get-Registry
         Clear-Host
-        Write-UiSection $UiContract.screens.updates.title
-        $availableVersion = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
-        if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) {
-            Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $availableVersion)
-        } else {
-            $lastUpdateError = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckLastError' -DefaultValue $null
-            if ($lastUpdateError) {
-                Write-UiStatus -State 'warn' -Text 'Не удалось получить актуальный статус обновлений'
-                Write-UiDetail -Label 'Причина' -Value $lastUpdateError
-            } else { Write-UiStatus -State 'ok' -Text ("Установлена версия {0}" -f $UiContract.version) }
+        Write-AllamaUpdatesScreen -Preferences $registry.preferences
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum 3
+        if ($choice -eq '0') { return }
+        if ($choice -eq '3') {
+            $registry.preferences.autoCheckUpdates = -not [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
+            Write-AllamaRegistry -Paths $Paths -Registry $registry
+            continue
         }
-        $lastUpdateCheck = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckCheckedAt' -DefaultValue $null
-        if ($lastUpdateCheck) {
-            try { $checkedAt = [DateTimeOffset]::Parse([string]$lastUpdateCheck,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
-            catch { $checkedAt = [string]$lastUpdateCheck }
-            Write-UiDetail -Label 'Последняя проверка' -Value $checkedAt
-        } else { Write-UiDetail -Label 'Последняя проверка' -Value 'ещё не выполнялась' }
-        Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.checkAppUpdates
-        $autoCheckEnabled = [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
-        $autoCheckLabel = if ($autoCheckEnabled) { 'при запуске · каждые 10 минут' } else { 'выключена' }
-        $installHint = if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) { "версия $availableVersion" } else { 'нет доступного обновления' }
-        Write-UiMenuItem '2' $UiContract.actions.installAppUpdate $installHint
-        Write-UiMenuItem '3' $UiContract.actions.toggleAutoUpdateCheck $autoCheckLabel
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
-        switch ($choice) {
-            '1' {
+        Invoke-UiOperation {
+            if ($choice -eq '1') {
                 $result = & (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot -ForceCheck
                 Write-Host ''
                 if ($result.Status -eq 'available') {
-                    Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $result.AvailableVersion)
+                    Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text ("Доступна версия {0}" -f $result.AvailableVersion)
                 } elseif ($result.Status -eq 'current') {
-                    Write-UiStatus -State 'ok' -Text ("У тебя последняя версия {0}" -f $UiContract.version)
+                    Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text ("У тебя последняя версия {0}" -f $UiContract.version)
                 } else {
-                    Write-UiStatus -State 'warn' -Text 'Не удалось проверить обновления'
-                    Write-UiText -Text $result.Error -Tone 'muted'
+                    Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Не удалось проверить обновления'
+                    Write-AllamaUiText -Contract $UiContract -Text $result.Error -Tone 'muted'
                 }
-            }
-            '2' {
-                if (-not $availableVersion -or ([version]$availableVersion -le [version]$UiContract.version)) {
-                    Write-UiStatus -State 'info' -Text 'Сначала проверь обновления.'
-                    continue
-                }
-                $confirmation = Read-UiChoice ("Установить Allama {0}? Введи ДА (Enter — отмена)" -f $availableVersion)
-                if ($confirmation -cne 'ДА') { Write-UiText -Text 'Обновление отменено' -Tone 'muted'; continue }
-                & (Join-Path $PSScriptRoot 'actions\updates\install-app-update.ps1') -ProjectRoot $ProjectRoot
-                $script:ExitAfterAppUpdate = $true
                 return
             }
-            '3' {
-                $registry.preferences.autoCheckUpdates = -not $autoCheckEnabled
-                Write-AllamaRegistry -Paths $Paths -Registry $registry
+            $availableVersion = Get-AllamaAvailableVersion $registry.preferences
+            if (-not $availableVersion) {
+                Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text 'Нет доступного обновления · выбери [1] для повторной проверки'
+                return
             }
-            '0' { return }
-            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
+            Write-AllamaUpdateConfirmation -Version $availableVersion
+            if ((Read-Host) -cne 'ДА') { Write-AllamaUiStatus -Contract $UiContract -State 'off' -Text 'Обновление отменено'; return }
+            & (Join-Path $PSScriptRoot 'actions\updates\install-app-update.ps1') -ProjectRoot $ProjectRoot
+            $script:ExitAfterAppUpdate = $true
         }
-        if ($choice -ne '0') {
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
-        }
+        if ($script:ExitAfterAppUpdate) { return }
     }
 }
 
-function Write-UiStatus {
-    param([string]$State,[string]$Text)
-    Write-AllamaUiStatus -Contract $UiContract -State $State -Text $Text
-}
-
-function Get-EngineState {
-    $registry = Get-Registry
-    $script:EngineCatalogNotice = $null
+function Update-EngineCatalogIfNeeded {
+    param($Registry)
     $refreshCatalog = $true
     if ($registry.engineCatalog.checkedAt -and @($registry.engineCatalog.variants).Count -gt 0) {
         try {
@@ -219,39 +140,16 @@ function Get-EngineState {
     }
     if ($refreshCatalog) {
         Write-Host ''
-        Write-UiStatus -State 'info' -Text 'Проверяю каталог сборок llama.cpp'
+        Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text 'Проверяю каталог сборок llama.cpp'
         try {
             & (Join-Path $PSScriptRoot 'actions\engines\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
-            $registry = Get-Registry
-            $script:EngineCatalogNotice = 'Каталог сборок обновлён'
-            $script:EngineCatalogNoticeTone = 'Green'
-        }
-        catch {
-            $cachedVariants = @($registry.engineCatalog.variants).Count
-            if ($cachedVariants -gt 0) { $script:EngineCatalogNotice = 'Не удалось обновить каталог; показаны сохранённые данные' }
-            else { $script:EngineCatalogNotice = 'Не удалось загрузить каталог сборок. Проверь подключение к сети и повтори позже' }
-            $script:EngineCatalogNoticeDetail = $_.Exception.Message
-            $script:EngineCatalogNoticeTone = 'Yellow'
+            return @{ State = 'ok'; Text = 'Каталог сборок обновлён' }
+        } catch {
+            $text = if (@($Registry.engineCatalog.variants).Count) { 'Не удалось обновить каталог · показаны сохранённые данные' }
+                    else { 'Не удалось загрузить каталог сборок · проверь сеть и снова открой раздел «Движок»' }
+            return @{ State = 'warn'; Text = $text; Detail = $_.Exception.Message }
         }
     }
-    return $registry
-}
-
-function Read-EngineVariant {
-    param([Parameter(Mandatory = $true)][object[]]$Variants,[string]$Prompt = 'Номер варианта (Enter — отмена)')
-    for ($i = 0; $i -lt $Variants.Count; $i++) {
-        $variant = $Variants[$i]
-        $installed = @((Get-Registry).engineBuilds.installed | Where-Object { $_.variantId -ceq $variant.variantId }) | Select-Object -First 1
-        $state = if ($installed) { 'installed' } elseif (-not $variant.installable) { 'unavailable' } else { 'available' }
-        Write-UiListItem -Index ([string]($i + 1)) -Label $variant.displayName -State $state -Selectable
-        if (-not $variant.installable) { Write-UiDetail -Label 'Причина' -Value $variant.unavailableReason }
-    }
-    Write-Host ''
-    $answer = Read-UiChoice $Prompt
-    if (-not $answer) { return $null }
-    $number = 0
-    if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $Variants.Count) { throw 'Такого варианта нет.' }
-    return $Variants[$number - 1]
 }
 
 function Show-InstalledEngineBuild {
@@ -262,40 +160,22 @@ function Show-InstalledEngineBuild {
         if (-not $build) { return }
         $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.screens.installedBuild.title,$build.displayName)
-        Write-UiDetail -Label 'Версия' -Value $build.stableTag
-        Write-UiDetail -Label 'Build' -Value $build.buildTag
-        if ($isSelected) { Write-UiStatus -State 'ok' -Text 'Активная сборка' }
-        else { Write-UiStatus -State 'info' -Text 'Установлена' }
-        Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.updateEngineBuild
-        $nextChoice = 2
-        $activateChoice = $null
-        if (-not $isSelected) {
-            $activateChoice = [string]$nextChoice
-            Write-UiMenuItem $activateChoice $UiContract.actions.activateEngineBuild
-            $nextChoice++
-        }
-        $deviceChoice = [string]$nextChoice
-        Write-UiMenuItem $deviceChoice $UiContract.actions.showEngineDevices
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
+        Write-AllamaBuildScreen -Build $build -IsSelected $isSelected
+        $deviceChoice = if ($isSelected) { 2 } else { 3 }
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum $deviceChoice
         if ($choice -eq '0') { return }
-        if ($choice -eq '1') {
-            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
-        } elseif ($activateChoice -and $choice -eq $activateChoice) {
-            & (Join-Path $PSScriptRoot 'actions\engines\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
-        } elseif ($choice -eq $deviceChoice) {
-            $server = Join-Path (Join-Path $Paths.Engines $build.relativePath) 'llama-server.exe'
-            $deviceCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--list-devices')
-            if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
-            $deviceCheck.Output | ForEach-Object { Write-UiText -Text $_ -Tone 'muted' }
-        } else {
-            Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.'
+        Invoke-UiOperation {
+            if ($choice -eq '1') {
+                & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
+            } elseif (-not $isSelected -and $choice -eq '2') {
+                & (Join-Path $PSScriptRoot 'actions\engines\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
+            } elseif ($choice -eq $deviceChoice) {
+                $server = Join-Path (Join-Path $Paths.Engines $build.relativePath) 'llama-server.exe'
+                $deviceCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--list-devices')
+                if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
+                $deviceCheck.Output | Where-Object { $_ } | ForEach-Object { Write-AllamaUiText -Contract $UiContract -Text $_ -Tone 'muted' }
+            }
         }
-        Write-Host ''
-        [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
     }
 }
 
@@ -305,85 +185,39 @@ function Show-InstalledEngineManager {
         $installed = @($registry.engineBuilds.installed)
         if ($installed.Count -eq 0) { return }
         Clear-Host
-        Write-UiSection $UiContract.screens.installed.title
-        Write-UiMenuItem '1' $UiContract.actions.updateInstalledEngines
-        for ($i = 0; $i -lt $installed.Count; $i++) {
-            $build = $installed[$i]
-            $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
-            $state = if ($isSelected) { 'selected' } else { 'installed' }
-            Write-UiListItem -Index ([string]($i + 2)) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state -Selectable
-        }
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери сборку или действие'
+        Write-AllamaInstalledScreen -Builds $registry.engineBuilds
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum ($installed.Count + 1)
         if ($choice -eq '0') { return }
         if ($choice -eq '1') {
-            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
+            Invoke-UiOperation {
+                & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
+            }
         } else {
-            $number = 0
-            if (-not [int]::TryParse($choice,[ref]$number) -or $number -lt 2 -or $number -gt ($installed.Count + 1)) { Write-UiStatus -State 'warn' -Text 'Выбери сборку или действие.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-            Show-InstalledEngineBuild -VariantId $installed[$number - 2].variantId
-        }
-        if ($choice -eq '1') {
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+            Show-InstalledEngineBuild -VariantId $installed[[int]$choice - 2].variantId
         }
     }
 }
 
 function Show-EngineManager {
-    $registry = Get-EngineState
+    $notice = Update-EngineCatalogIfNeeded -Registry (Get-Registry)
     while ($true) {
-        Clear-Host
-        if ($script:EngineCatalogNotice) {
-            Write-UiStatus -State $(if ($script:EngineCatalogNoticeTone -eq 'Green') { 'ok' } else { 'warn' }) -Text $script:EngineCatalogNotice
-            if ($script:EngineCatalogNoticeDetail) { Write-UiDetail -Label 'Причина' -Value $script:EngineCatalogNoticeDetail }
-            Write-Host ''
-            $script:EngineCatalogNotice = $null
-            $script:EngineCatalogNoticeDetail = $null
-        }
-        Write-UiSection $UiContract.screens.engine.title
-        if ($registry.engineCatalog.stableTag) {
-            Write-UiDetail -Label 'Каталог' -Value ("{0} · build {1}" -f $registry.engineCatalog.stableTag,$registry.engineCatalog.buildTag)
-    } else { Write-UiStatus -State 'warn' -Text 'Каталог ещё не загружен' }
-        if ($registry.engineCatalog.checkedAt) {
-            try { $checkedAtText = [DateTimeOffset]::Parse([string]$registry.engineCatalog.checkedAt,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
-            catch { $checkedAtText = [string]$registry.engineCatalog.checkedAt }
-            Write-UiDetail -Label 'Проверен' -Value $checkedAtText
-        }
-        Write-Host ''
-        $installed = @($registry.engineBuilds.installed)
-        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-        if ($installed.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Установленные сборки ещё не добавлены' }
-        elseif ($selectedBuild) { Write-UiStatus -State 'ok' -Text ("Активная сборка: {0} · {1}" -f $selectedBuild.displayName,$selectedBuild.stableTag) }
-        else { Write-UiStatus -State 'warn' -Text ("Установлено сборок: {0} · активная сборка не выбрана" -f $installed.Count) }
-        Write-UiSection $UiContract.auxiliarySections.actions
-        Write-UiMenuItem '1' $UiContract.actions.installOrUpdateEngine
-        if ($installed.Count -gt 0) { Write-UiMenuItem '2' $UiContract.actions.manageInstalledEngines }
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
-        switch ($choice) {
-            '1' {
-                $variants = @($registry.engineCatalog.variants)
-                if ($variants.Count -eq 0) {
-                    Write-Host ''
-                    Write-UiStatus -State 'warn' -Text 'Список сборок пуст'
-                    Write-UiText -Text 'Обнови каталог релизов, затем повтори выбор' -Tone 'muted'
-                    continue
-                }
-                $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — назад)'
-                if ($variant -and $variant.installable) { & (Join-Path $PSScriptRoot 'actions\engines\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId }
-            }
-            '2' { Show-InstalledEngineManager }
-            '0' { return }
-            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
-        }
-        if ($choice -ne '0') {
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
-        }
         $registry = Get-Registry
+        Clear-Host
+        Write-AllamaEngineScreen -Catalog $registry.engineCatalog -Builds $registry.engineBuilds -Notice $notice
+        $notice = $null
+        $maximum = if (@($registry.engineBuilds.installed).Count) { 2 } else { 1 }
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum $maximum
+        if ($choice -eq '0') { return }
+        if ($choice -eq '2') { Show-InstalledEngineManager; continue }
+        Clear-Host
+        Write-AllamaVariantsScreen -Catalog $registry.engineCatalog -Builds $registry.engineBuilds
+        $variants = @($registry.engineCatalog.variants | Where-Object { $_.installable })
+        $number = Read-AllamaMenuChoice -Contract $UiContract -Maximum $variants.Count
+        if ($number -eq '0') { continue }
+        $variant = $variants[[int]$number - 1]
+        Invoke-UiOperation {
+            & (Join-Path $PSScriptRoot 'actions\engines\add-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $variant.variantId
+        }
     }
 }
 
@@ -393,35 +227,14 @@ function Show-ModelActions {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
         if (-not $model) { return }
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profileSettings.title,$model.displayName)
-        $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
-        Write-UiDetail -Label 'GGUF' -Value ("{0} · {1}" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState)
-        Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $model.apiAlias,$model.port)
-        Write-UiDetail -Label 'Вывод' -Value ("{0} токенов · reasoning {1}" -f $model.outputLimit,$model.reasoning)
-        Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.startModel
-        Write-UiMenuItem '2' $UiContract.actions.editProfile
-        Write-UiMenuItem '3' $UiContract.actions.serverSettings
-        Write-UiMenuItem '4' $UiContract.actions.removeProfile 'GGUF останутся на диске'
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
+        Write-AllamaProfileScreen -Model $model
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum 4
         switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId }
+            '0' { return }
+            '1' { Invoke-UiOperation { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId } }
             '2' { Update-ModelProfile -ModelId $ModelId }
             '3' { Update-ModelServerSettings -ModelId $ModelId }
-            '4' {
-                & (Join-Path $PSScriptRoot 'actions\models\remove-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId
-                $remainingModel = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
-                if (-not $remainingModel) { return }
-            }
-            '0' { return }
-            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
-        }
-        if ($choice -ne '0') {
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+            '4' { Invoke-UiOperation { & (Join-Path $PSScriptRoot 'actions\models\remove-model.ps1') -ProjectRoot $ProjectRoot -ModelId $ModelId } }
         }
     }
 }
@@ -430,33 +243,14 @@ function Show-ModelManager {
     while ($true) {
         $models = @(Get-RegisteredModels)
         Clear-Host
-        Write-UiSection $UiContract.screens.models.title
-        if ($models.Count -eq 0) {
-            Write-UiStatus -State 'info' -Text 'Моделей пока нет'
-            Write-Host ''
+        Write-AllamaModelsScreen -Models $models
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum ($models.Count + 1)
+        if ($choice -eq '0') { return }
+        if ($choice -eq '1') {
+            Invoke-UiOperation { & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot }
+        } else {
+            Show-ModelActions -ModelId $models[[int]$choice - 2].id
         }
-        Write-UiMenuItem '1' $UiContract.actions.addModel
-        if ($models.Count -gt 0) {
-            for ($i = 0; $i -lt $models.Count; $i++) {
-                $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-                $state = if ($missingFiles -eq 0) { 'available' } else { 'missingFile' }
-                Write-UiListItem -Index ([string]($i + 2)) -Label $models[$i].displayName -State $state -Selectable
-            }
-        }
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери модель или действие'
-        if (-not $choice -or $choice -eq '0') { return }
-        $number = 0
-        if (-not [int]::TryParse($choice,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Выбери номер из меню.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-        if ($number -eq 1) {
-            & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
-            continue
-        }
-        if ($number -lt 2 -or $number -gt ($models.Count + 1)) { Write-UiStatus -State 'warn' -Text 'Такого пункта нет.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-        Show-ModelActions -ModelId $models[$number - 2].id
     }
 }
 
@@ -464,174 +258,76 @@ function Show-IntegrationManager {
     while ($true) {
         $registry = Get-Registry
         $connectors = @(Get-ConnectorStates -Registry $registry)
-        $canRepairOpenCode = @($connectors | Where-Object { $_.Id -ceq 'opencode' -and $_.Enabled }).Count -gt 0
+        $actions = @(Get-AllamaIntegrationActions $connectors)
         Clear-Host
-        Write-UiSection $UiContract.screens.integrations.title
-        if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Подключённые коннекторы не найдены' }
-        foreach ($connector in $connectors) {
-            if (-not $connector.Enabled) { Write-UiStatus -State 'off' -Text ("{0}: выключен" -f $connector.DisplayName) }
-            elseif ($connector.Status -ceq 'synced') { Write-UiStatus -State 'ok' -Text ("{0}: синхронизирован" -f $connector.DisplayName) }
-            elseif ($connector.Status -ceq 'needs-sync') {
-                Write-UiStatus -State 'warn' -Text ("{0}: нужна синхронизация" -f $connector.DisplayName)
-                if ($connector.LastError) { Write-UiDetail -Label 'Причина' -Value $connector.LastError }
-            } else { Write-UiStatus -State 'info' -Text ("{0}: ещё не синхронизирован" -f $connector.DisplayName) }
-        }
-        Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.syncConnectors
-        if ($canRepairOpenCode) { Write-UiMenuItem '2' $UiContract.actions.repairOpenCodeProvider }
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
-        switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
-            { $_ -eq '2' -and $canRepairOpenCode } {
-                Write-UiText -Text 'Будут восстановлены настройки интеграции OpenCode · текущие настройки попадут в резервную копию' -Tone 'warning'
-                $confirmation = Read-UiChoice 'Введи RESET для продолжения (Enter — отмена)'
-                if ($confirmation -ceq 'RESET') {
-                    & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot -RepairOpenCodeProvider
-                } else { Write-UiStatus -State 'off' -Text 'Восстановление отменено' }
+        Write-AllamaIntegrationsScreen -Connectors $connectors
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum $actions.Count
+        if ($choice -eq '0') { return }
+        $repair = $actions[[int]$choice - 1] -eq 'repairOpenCodeProvider'
+        Invoke-UiOperation {
+            if ($repair) {
+                Write-AllamaRepairConfirmation
+                if ((Read-Host) -cne 'RESET') { Write-AllamaUiStatus -Contract $UiContract -State 'off' -Text 'Восстановление отменено'; return }
             }
-            '0' { return }
-            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
-        }
-        if ($choice -ne '0') {
-            Write-Host ''
-            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+            & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot -RepairOpenCodeProvider:$repair
         }
     }
 }
 
 function Update-ModelProfile {
     param([Parameter(Mandatory = $true)][string]$ModelId)
-    $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
-    if (-not $model) { return }
     while ($true) {
-        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
         if (-not $model) { return }
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.screens.profile.title,$model.displayName)
-        $primaryFile = [IO.Path]::GetFileName([string]$model.primaryPath)
-        $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
-        Write-UiDetail -Label 'GGUF' -Value ("{0} · {1}" -f $primaryFile,$fileState)
-        Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $model.apiAlias,$model.port)
-        Write-UiDetail -Label 'Вывод' -Value ("{0} токенов · reasoning {1}" -f $model.outputLimit,$model.reasoning)
-        Write-Host ''
-        Write-UiMenuItem '1' $UiContract.actions.profileName $model.displayName
-        Write-UiMenuItem '2' $UiContract.actions.apiAlias $model.apiAlias
-        Write-UiMenuItem '3' $UiContract.actions.port ([string]$model.port)
-        Write-UiMenuItem '4' $UiContract.actions.outputLimit ("{0} токенов" -f $model.outputLimit)
-        Write-UiMenuItem '5' $UiContract.actions.reasoning $model.reasoning
-        Write-UiMenuItem '6' $UiContract.actions.modelPath $primaryFile
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери поле (Enter — назад)'
-        if (-not $choice -or $choice -eq '0') { return }
-
-        $update = @{ ModelId = $model.id; ProjectRoot = $ProjectRoot }
-        switch ($choice) {
-            '1' {
-                $value = Read-UiChoice 'Новое имя (Enter — отмена)'
-                if ($value) { $update.DisplayName = $value }
+        Write-AllamaProfileScreen -Model $model -Edit
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum $UiContract.profileFields.Count
+        if ($choice -eq '0') { return }
+        $item = $UiContract.profileFields[[int]$choice - 1]
+        $field = $item.field
+        $value = Read-UiChoice $item.prompt
+        if (-not $value) { continue }
+        Invoke-UiOperation {
+            if ($field -in @('Port','OutputLimit')) {
+                $number = 0
+                if (-not [int]::TryParse($value,[ref]$number)) { Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Введи целое число'; return }
+                $value = $number
             }
-            '2' {
-                $value = Read-UiChoice 'Новый API alias (строчные буквы, цифры, . _ -; Enter — отмена)'
-                if ($value) { $update.ApiAlias = $value }
-            }
-            '3' {
-                $value = Read-UiChoice 'Новый порт 1024–65535 (Enter — отмена)'
-                if ($value) {
-                    $number = 0
-                    if (-not [int]::TryParse($value,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Введи целое число.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-                    $update.Port = $number
-                }
-            }
-            '4' {
-                $value = Read-UiChoice 'Новый лимит вывода в токенах (Enter — отмена)'
-                if ($value) {
-                    $number = 0
-                    if (-not [int]::TryParse($value,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Введи положительное целое число.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-                    $update.OutputLimit = $number
-                }
-            }
-            '5' {
-                $value = Read-UiChoice 'Reasoning: auto, on или off (Enter — отмена)'
-                if ($value) { $update.Reasoning = $value }
-            }
-            '6' {
-                $value = Read-UiChoice 'Полный путь к основному GGUF (Enter — отмена)'
-                if ($value) { $update.PrimaryPath = $value }
-            }
-            default { Write-UiStatus -State 'warn' -Text 'Выбери поле из меню.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-        }
-        if ($update.Count -gt 2) {
-            try {
-                & (Join-Path $PSScriptRoot 'actions\models\update-model.ps1') @update
-                Write-Host ''
-                [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
-            }
-            catch {
-                Write-Host ''
-            Write-UiStatus -State 'error' -Text $_.Exception.Message
-                [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
-            }
+            $update = @{ ModelId = $ModelId; ProjectRoot = $ProjectRoot }
+            $update[$field] = $value
+            & (Join-Path $PSScriptRoot 'actions\models\update-model.ps1') @update
         }
     }
 }
 
 function Update-ModelServerSettings {
     param([Parameter(Mandatory = $true)][string]$ModelId)
-    $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
-    if (-not $model) { return }
     while ($true) {
-        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
+        $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
+        if (-not $model) { return }
         $options = Get-AllamaServerOptions -Model $model
         Clear-Host
-        Write-UiSection ("{0}: {1}" -f $UiContract.screens.serverSettings.title,$model.displayName)
-        Write-UiText -Text 'Enter у параметра возвращает к профилю модели' -Tone 'separator'
-        Write-UiMenuItem '1' $UiContract.actions.gpuLayers "текущее: $($options.gpuLayers); auto зависит от сборки"
-        $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
-        $fitState = if ($options.fit) { 'включён' } else { 'выключен' }
-        $jinjaState = if ($options.jinja) { 'включены' } else { 'выключены' }
-        $metricsState = if ($options.metrics) { 'включены' } else { 'выключены' }
-        Write-UiMenuItem '2' $UiContract.actions.kvOffload $kvState
-        Write-UiMenuItem '3' $UiContract.actions.cacheTypeK "текущее: $($options.cacheTypeK)"
-        Write-UiMenuItem '4' $UiContract.actions.cacheTypeV "текущее: $($options.cacheTypeV)"
-        Write-UiMenuItem '5' $UiContract.actions.autoFitMemory $fitState
-        Write-UiMenuItem '6' $UiContract.actions.autoFitGoal "текущее: $($options.fitTarget) MiB"
-        Write-UiMenuItem '7' $UiContract.actions.minimumFitContext "текущее: $($options.fitContext) токенов"
-        Write-UiMenuItem '8' $UiContract.actions.parallelSlots "текущее: $($options.parallel)"
-        Write-UiMenuItem '9' $UiContract.actions.jinjaTemplates $jinjaState
-        Write-UiMenuItem '10' $UiContract.actions.flashAttention "текущее: $($options.flashAttention)"
-        Write-UiMenuItem '11' $UiContract.actions.metrics $metricsState
-        Write-UiMenuItem '0' $UiContract.actions.back -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери параметр'
-        if ($choice -eq '0' -or -not $choice) { return }
-        $setting = switch ($choice) {
-            '1' { 'GpuLayers' } '2' { 'KvOffload' } '3' { 'CacheTypeK' } '4' { 'CacheTypeV' }
-            '5' { 'Fit' } '6' { 'FitTarget' } '7' { 'FitContext' } '8' { 'Parallel' }
-            '9' { 'Jinja' } '10' { 'FlashAttention' } '11' { 'Metrics' }
-            default { $null }
-        }
-        if (-not $setting) { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.'; continue }
+        Write-AllamaServerSettingsScreen -Model $model -Options $options
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum $UiContract.serverFields.Count
+        if ($choice -eq '0') { return }
+        $setting = $UiContract.serverFields[[int]$choice - 1].field
         $prompt = switch ($setting) {
-            'GpuLayers' { 'Значение: auto, all или число (Enter — отмена)' }
+            'GpuLayers' { 'Значение: auto, all или число от 0 до 9999 (Enter — отмена)' }
             { $_ -in @('KvOffload','Fit','Jinja','Metrics') } { 'Значение: on или off (Enter — отмена)' }
             { $_ -in @('CacheTypeK','CacheTypeV') } { 'Тип кэша (Enter — отмена)' }
-            { $_ -in @('FitTarget','FitContext','Parallel') } { 'Положительное целое число (Enter — отмена)' }
+            { $_ -in @('FitTarget','FitContext','Parallel') } { 'Целое число от 1 до 1048576 (Enter — отмена)' }
             'FlashAttention' { 'Значение: auto, on или off (Enter — отмена)' }
         }
         Write-Host ''
         if ($setting -in @('CacheTypeK','CacheTypeV')) {
-            Write-UiText -Text 'Допустимо: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1' -Tone 'muted'
-            Write-UiText -Text 'iq4_nl, q5_0, q5_1' -Tone 'muted'
+            Write-AllamaUiText -Contract $UiContract -Text 'Допустимо: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1' -Tone 'muted'
+            Write-AllamaUiText -Contract $UiContract -Text 'iq4_nl, q5_0, q5_1' -Tone 'muted'
         }
         $value = Read-UiChoice $prompt
         if (-not $value) { continue }
-        & (Join-Path $PSScriptRoot 'actions\models\update-model-server-settings.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id -Setting $setting -Value $value
-        Write-Host ''
-        [void](Read-UiChoice 'Нажми Enter, чтобы вернуться к параметрам')
+        Invoke-UiOperation {
+            & (Join-Path $PSScriptRoot 'actions\models\update-model-server-settings.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id -Setting $setting -Value $value
+        }
     }
 }
 
@@ -661,13 +357,7 @@ $updateCheckJob = Start-PeriodicAppUpdateCheck -Root $ProjectRoot
 try {
     while ($true) {
         Show-Overview
-        Write-UiMenuItem '1' $UiContract.actions.modelsAndProfiles
-        Write-UiMenuItem '2' $UiContract.actions.manageEngineBuilds
-        Write-UiMenuItem '3' $UiContract.actions.manageIntegrations
-        Write-UiMenuItem '4' $UiContract.actions.manageAppUpdates
-        Write-UiMenuItem '0' $UiContract.actions.exit -Muted
-        Write-Host ''
-        $choice = Read-UiChoice 'Выбери действие'
+        $choice = Read-AllamaMenuChoice -Contract $UiContract -Maximum 4
         try {
             switch ($choice) {
                 '1' { Show-ModelManager }
@@ -675,15 +365,13 @@ try {
                 '3' { Show-IntegrationManager }
                 '4' { Show-AppUpdateManager }
                 '0' { return }
-                default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
             }
         } catch {
             Write-Host ''
-            Write-UiStatus -State 'error' -Text $_.Exception.Message
+            Write-AllamaUiStatus -Contract $UiContract -State 'error' -Text $_.Exception.Message
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
         }
         if ($script:ExitAfterAppUpdate) { return }
-        Write-Host ''
-        [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
     }
 } finally {
     if ($updateCheckJob) {

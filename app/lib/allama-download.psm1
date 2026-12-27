@@ -9,40 +9,50 @@ function Format-AllamaByteCount {
     return "$Bytes B"
 }
 
+function Format-AllamaInlineProgress {
+    param([string]$Action,[string]$Name,[long]$Processed,[long]$Total,[int]$Width)
+    $contract = $script:AllamaUiContract
+    $progress = $contract.progress
+    $prefix = (' ' * [int]$contract.layout.indent) + $contract.layout.promptMarker + " $Action "
+    $bytes = Format-AllamaByteCount -Bytes $Processed
+    $fraction = if ($Total -gt 0) { [Math]::Min(1.0, $Processed / [double]$Total) } else { 0 }
+    $percent = if ($Total -gt 0) { '{0,3}%  ' -f [Math]::Floor(100 * $fraction) } else { '' }
+    $suffix = " $percent$bytes"
+    $minimum = [int]$progress.minimumBarWidth
+    $room = $Width - $prefix.Length - $suffix.Length - 3
+    if ($room -lt $minimum) {
+        $compact = ($percent + $bytes).Trim()
+        return $compact.Substring(0,[Math]::Min($compact.Length,[Math]::Max(0,$Width)))
+    }
+    $limit = [Math]::Min(26,$room - $minimum)
+    if ($limit -lt 6) { $Name = '' }
+    elseif ($Name.Length -gt $limit) {
+        $head = [int][Math]::Floor(($limit - 1) / 2)
+        $Name = $Name.Substring(0,$head) + '…' + $Name.Substring($Name.Length - ($limit - 1 - $head))
+    }
+    $widthLimit = [Math]::Min([int]$progress.maximumBarWidth, $room - $Name.Length)
+    $size = [Math]::Max($minimum,[Math]::Min([int]$progress.preferredBarWidth, $widthLimit))
+    $filled = if ($Total -gt 0) { [int][Math]::Floor($size * $fraction) } else { [int][Math]::Floor($Processed / 65536) % $size }
+    $bar = ([string]$progress.filledCharacter * $filled) + ([string]$progress.emptyCharacter * ($size - $filled))
+    return "$prefix$Name [$bar]$suffix"
+}
+
 function Write-AllamaInlineProgress {
     [CmdletBinding()]
     param([string]$Action,[string]$Name,[long]$Processed,[long]$Total)
     try {
         if ([Console]::IsOutputRedirected) { return }
-        $width = [Math]::Max(48,[Console]::WindowWidth - 1)
-        $byteText = Format-AllamaByteCount -Bytes $Processed
-        $percentText = if ($Total -gt 0) { '{0,3}%' -f [Math]::Min(100,[Math]::Floor(100 * $Processed / $Total)) } else { '     ' }
-        $visibleName = [string]$Name
-        if ($visibleName.Length -gt 26) { $visibleName = $visibleName.Substring(0,11) + '...' + $visibleName.Substring($visibleName.Length - 12) }
-        $promptMarker = [string]$script:AllamaUiContract.layout.promptMarker
-        $prefix = "  $promptMarker $Action $visibleName "
-        $suffix = " $percentText  $byteText"
-        $minimumBarWidth = [int]$script:AllamaUiContract.progress.minimumBarWidth
-        $maximumBarWidth = [int]$script:AllamaUiContract.progress.maximumBarWidth
-        $preferredBarWidth = [int]$script:AllamaUiContract.progress.preferredBarWidth
-        $barWidth = [Math]::Max($minimumBarWidth,[Math]::Min($preferredBarWidth,[Math]::Min($maximumBarWidth,$width - $prefix.Length - $suffix.Length - 4)))
-        if ($Total -gt 0) { $filled = [int][Math]::Floor($barWidth * [Math]::Min(1.0,($Processed / [double]$Total))) }
-        else { $filled = [int](($Processed / 65536) % $barWidth) }
-        $filledCharacter = [string]$script:AllamaUiContract.progress.filledCharacter
-        $emptyCharacter = [string]$script:AllamaUiContract.progress.emptyCharacter
-        $bar = ($filledCharacter * $filled) + ($emptyCharacter * ($barWidth - $filled))
-        $line = "$prefix[$bar]$suffix"
-        if ($line.Length -ge $width) { $line = $line.Substring(0,$width - 1) }
-        $tone = [string]$script:AllamaUiContract.progress.tone
-        $toneProperty = $script:AllamaUiContract.tones.PSObject.Properties[$tone]
-        if (-not $toneProperty) { throw "Progress tone '$tone' is missing from the shared UI contract." }
-        $progressColor = [ConsoleColor]([string]$toneProperty.Value.terminal)
+        $width = [Console]::WindowWidth - 1
+        if ($width -le 0) { return }
+        $line = Format-AllamaInlineProgress @PSBoundParameters -Width $width
+        $tone = $script:AllamaUiContract.progress.tone
+        $color = Get-AllamaUiToneColor -Contract $script:AllamaUiContract -Tone $tone
         $previousColor = [Console]::ForegroundColor
         try {
-            [Console]::ForegroundColor = $progressColor
+            [Console]::ForegroundColor = [ConsoleColor]$color
             [Console]::Write("`r" + $line.PadRight($width))
         } finally { [Console]::ForegroundColor = $previousColor }
-    } catch { }
+    } catch [System.IO.IOException] { }
 }
 
 function Save-AllamaDownload {
@@ -118,4 +128,4 @@ function Save-AllamaDownload {
     return $downloadedBytes
 }
 
-Export-ModuleMember -Function Save-AllamaDownload, Write-AllamaInlineProgress
+Export-ModuleMember -Function Format-AllamaInlineProgress, Save-AllamaDownload, Write-AllamaInlineProgress

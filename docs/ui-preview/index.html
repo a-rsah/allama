@@ -3,35 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Allama — предпросмотр экранов</title>
+  <meta name="color-scheme" content="dark">
+  <title>Allama · Карта экранов CLI</title>
   <link rel="stylesheet" href="styles.css">
   <script src="../../app/ui/allama-ui-contract.js" defer></script>
-  <script src="../../tests/fixtures/ui-scenarios.js" defer></script>
-  <script src="ui-renderer.js" defer></script>
+  <script src="screens.js" defer></script>
   <script src="preview.js" defer></script>
 </head>
 <body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1.6 1-2 1.4-2 2.4M12 17h.01"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-models" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="i-engine" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol id="i-integrations" viewBox="0 0 24 24"><path d="m3 21 5-5m8-8 5-5M6 12l6 6-2 2a4.25 4.25 0 0 1-6-6Zm6-6 2-2a4.25 4.25 0 0 1 6 6l-2 2Zm1 1-3 3m7 1-3 3"/></symbol>
+    <symbol id="i-updates" viewBox="0 0 24 24"><path d="M20 5v5h-5m-11 9v-5h5m11-4a8.3 8.3 0 0 0-15-3m-1 7a8.3 8.3 0 0 0 15 3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  </svg>
+
+  <aside id="sidebar" aria-label="Навигация">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="m8 10 6 6-6 6m9 0h7"/></svg>
+      <h1>Allama</h1><span id="version"></span>
+      <button type="button" class="icon" id="help" aria-label="Справка" title="Справка и клавиши (?)">
+        <svg aria-hidden="true"><use href="#i-help"/></svg>
+      </button>
+      <button type="button" class="icon" id="close-sidebar" aria-label="Закрыть карту">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <label class="search">
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="filter" type="search" placeholder="Поиск по экранам" aria-label="Найти экран или текст" aria-keyshortcuts="/" autocomplete="off">
+      <kbd>/</kbd>
+    </label>
+    <div class="nav-title">
+      <h2>Карта экранов</h2>
+      <button type="button" class="icon" id="visibility" aria-pressed="false" aria-label="Скрыть недоступные экраны" title="Скрыть недоступные экраны">
+        <svg aria-hidden="true"><use href="#i-eye"/></svg>
+      </button>
+    </div>
+    <nav id="screens" aria-label="Карта экранов"></nav>
+    <p id="empty" role="status" hidden>Совпадений нет</p>
+  </aside>
+  <div id="shade" hidden></div>
+
   <main>
-    <aside>
-      <fieldset>
-        <legend>Демонстрационные данные</legend>
-        <label for="scenario">Сценарий
-          <select id="scenario">
-            <option value="fresh">Первый запуск</option>
-            <option value="ready">Готово к работе</option>
-            <option value="issues">Нужны действия</option>
-          </select>
-        </label>
-      </fieldset>
-      <fieldset>
-        <legend>Экраны</legend>
-        <nav id="screens" aria-label="Экраны предпросмотра"></nav>
-      </fieldset>
-    </aside>
-    <section class="content" aria-live="polite">
-      <nav id="screen-path" class="screen-path" aria-label="Путь до экрана"></nav>
-      <div class="terminal-wrap"><pre id="terminal"></pre></div>
-    </section>
+    <header>
+      <button class="icon" type="button" id="toggle-sidebar" aria-controls="sidebar" aria-label="Карта экранов" title="Карта экранов">
+        <svg aria-hidden="true"><use href="#i-panel"/></svg>
+      </button>
+      <nav id="screen-path" aria-label="Путь до экрана"></nav>
+      <div class="steps">
+        <span id="count"></span>
+        <button id="previous" class="icon" type="button" aria-label="Предыдущий экран" title="Предыдущий экран (←)">
+          <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+        </button>
+        <button id="next" class="icon" type="button" aria-label="Следующий экран" title="Следующий экран (→)">
+          <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="workspace">
+      <section class="console" aria-label="Предпросмотр">
+        <div class="bar">
+          <label class="picker">
+            <span class="dot"></span>
+            <select id="scenario" aria-label="Сценарий"></select>
+            <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+          </label>
+          <div class="tools">
+            <label id="compare-label" title="Сравнить с другим сценарием">
+              <svg aria-hidden="true"><use href="#i-compare"/></svg>
+              <span>Сравнить</span>
+              <select id="compare" aria-label="Сравнить с другим сценарием"></select>
+            </label>
+            <button type="button" class="icon copy" aria-controls="terminal" aria-label="Копировать текст" title="Копировать текст">
+              <svg aria-hidden="true"><use href="#i-copy"/></svg>
+            </button>
+          </div>
+        </div>
+        <pre id="terminal" tabindex="0" aria-live="polite"></pre>
+      </section>
+      <section class="console" id="second" aria-label="Сравнение" hidden>
+        <div class="bar">
+          <strong id="second-label"></strong>
+          <div class="tools">
+            <button type="button" class="icon copy" aria-controls="comparison" aria-label="Копировать второй экран" title="Копировать текст">
+              <svg aria-hidden="true"><use href="#i-copy"/></svg>
+            </button>
+            <button type="button" class="icon" id="close-compare" aria-label="Закрыть сравнение" title="Закрыть сравнение">
+              <svg aria-hidden="true"><use href="#i-close"/></svg>
+            </button>
+          </div>
+        </div>
+        <pre id="comparison" tabindex="0" aria-live="polite"></pre>
+      </section>
+    </div>
+    <div id="notice" role="status"></div>
   </main>
+
+  <dialog aria-labelledby="help-title">
+    <form method="dialog">
+      <button class="icon" aria-label="Закрыть справку" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </form>
+    <h2 id="help-title">Карта экранов Allama</h2>
+    <p>Здесь показан вывод PowerShell на демонстрационных данных. Команды не выполняются. Для профиля и сборки выбрана первая запись списка.</p>
+    <p>Выбери сценарий над терминалом. Серые пункты недоступны в этом сценарии. Чтобы увидеть другой вариант того же экрана, нажми «Сравнить».</p>
+    <p>Адрес страницы сохраняет экран и выбранные сценарии.</p>
+    <dl>
+      <div><dt>Поиск по названиям и тексту</dt><dd><kbd>/</kbd></dd></div>
+      <div><dt>Открыть первое совпадение</dt><dd><kbd>Enter</kbd></dd></div>
+      <div><dt>Перейти между экранами</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+      <div><dt>Открыть справку</dt><dd><kbd>?</kbd></dd></div>
+      <div><dt>Закрыть окно или очистить поиск</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
+  </dialog>
+  <noscript>Для просмотра карты включи JavaScript в браузере.</noscript>
 </body>
 </html>
