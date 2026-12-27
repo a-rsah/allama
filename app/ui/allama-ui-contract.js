@@ -1,5 +1,5 @@
 window.allamaUiContract = {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "brand": "ALLAMA",
   "brandVersionSeparator": " · версия ",
   "layout": {

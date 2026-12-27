@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-process-output.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-server-console.psm1') -Force
 $UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
@@ -42,6 +43,13 @@ $fitState = if ($ServerOptions.fit) { 'вкл' } else { 'выкл' }
 $kvState = if ($ServerOptions.kvOffload) { 'вкл' } else { 'выкл' }
 Write-Host ("  GPU layers: {0} · fit {1} · KV offload {2}" -f $ServerOptions.gpuLayers,$fitState,$kvState) -ForegroundColor DarkGray
 
+function Write-AllamaCapturedServerLine {
+    param([Parameter(Mandatory = $true)]$State,[Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)]$Record,[switch]$DeferTokenizerWarnings)
+    foreach ($event in @(Add-AllamaServerLogRecord -State $State -Record $Record -DeferTokenizerWarnings:$DeferTokenizerWarnings)) {
+        Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event $event
+    }
+}
+
 $ArgumentLine = ($Arguments | ForEach-Object {
     if ($_ -match '[\s"]') { '"' + $_.Replace('"','\"') + '"' } else { $_ }
 }) -join ' '
@@ -55,18 +63,32 @@ $StartInfo.RedirectStandardOutput = $true
 $StartInfo.RedirectStandardError = $true
 $ServerProcess = New-Object Diagnostics.Process
 $ServerProcess.StartInfo = $StartInfo
+$ConsoleState = New-AllamaServerConsoleState
+Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'text'; Text = 'Запускаю сервер, загружаю модель и подбираю контекст...' })
+$serverProcessStarted = $false
 try {
     if (-not $ServerProcess.Start()) { throw 'Не удалось запустить llama-server.' }
+    $serverProcessStarted = $true
     $streams = New-AllamaProcessOutputStreams -Process $ServerProcess
     $Properties = $null
     $serverReady = $false
     for ($Attempt = 0; $Attempt -lt 120; $Attempt++) {
-        if ($ServerProcess.HasExited) { throw "llama-server завершился при запуске с кодом $($ServerProcess.ExitCode)." }
+        if ($ServerProcess.HasExited) {
+            while (@($streams | Where-Object { -not $_.Eof }).Count -gt 0) {
+                foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
+                    Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record -DeferTokenizerWarnings
+                }
+                Start-Sleep -Milliseconds 30
+            }
+            foreach ($event in @(Complete-AllamaServerTokenizerWarnings -State $ConsoleState)) {
+                Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
+            }
+            throw "llama-server завершился при запуске с кодом $($ServerProcess.ExitCode)."
+        }
         $deadline = [DateTime]::UtcNow.AddSeconds(1)
         while ([DateTime]::UtcNow -lt $deadline) {
             foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
-                $tone = [string]$UiContract.tones.PSObject.Properties[$record.Tone].Value.terminal
-                Write-Host ('  ' + $record.Marker + ' ' + $record.Text) -ForegroundColor $tone
+                Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record -DeferTokenizerWarnings
             }
             try {
                 $Properties = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/props" -TimeoutSec 1
@@ -77,19 +99,49 @@ try {
         if ($serverReady) { break }
     }
     if (-not $serverReady) { throw 'llama-server не сообщил подобранный контекст через /props.' }
+    foreach ($event in @(Complete-AllamaServerTokenizerWarnings -State $ConsoleState)) {
+        Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
+    }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
-    Write-Host "  [ok] Сервер готов. Контекст: $ActualContext токенов." -ForegroundColor Green
+    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[ok]'; Tone = 'success'; Text = "Модель готова · контекст $ActualContext токенов" })
+    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = "Сервер работает · ожидаю запросы · 127.0.0.1:$Port" })
     & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
+    $nextSlotsPoll = [DateTime]::MinValue
+    $slotPollFailures = 0
+    $slotPollNoticeShown = $false
     while (-not $ServerProcess.HasExited -or @($streams | Where-Object { -not $_.Eof }).Count -gt 0) {
         foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
-            $tone = [string]$UiContract.tones.PSObject.Properties[$record.Tone].Value.terminal
-            Write-Host ('  ' + $record.Marker + ' ' + $record.Text) -ForegroundColor $tone
+            Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record
+        }
+        if (-not $ServerProcess.HasExited -and [DateTime]::UtcNow -ge $nextSlotsPoll) {
+            $slotSnapshot = $null
+            $slotRequestFailed = $false
+            try {
+                $slotSnapshot = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/slots" -TimeoutSec 1
+            } catch {
+                $slotRequestFailed = $true
+            }
+            if ($slotRequestFailed) {
+                $slotPollFailures++
+                if ($slotPollFailures -ge 3 -and -not $slotPollNoticeShown) {
+                    $slotPollNoticeShown = $true
+                    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = 'Не удалось прочитать состояние запросов через /slots; сервер продолжает работать' })
+                }
+            } else {
+                $slotPollFailures = 0
+                foreach ($event in @(Update-AllamaServerConsoleSlots -State $ConsoleState -Slots @($slotSnapshot) -Now ([DateTime]::UtcNow))) {
+                    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
+                }
+            }
+            $nextSlotsPoll = [DateTime]::UtcNow.AddMilliseconds(500)
         }
         if (-not $ServerProcess.HasExited -or @($streams | Where-Object { -not $_.Eof }).Count -gt 0) { Start-Sleep -Milliseconds 30 }
     }
+    Complete-AllamaServerConsoleProgress -State $ConsoleState
     exit $ServerProcess.ExitCode
 } finally {
-    if ($ServerProcess -and -not $ServerProcess.HasExited) {
+    Complete-AllamaServerConsoleProgress -State $ConsoleState
+    if ($serverProcessStarted -and -not $ServerProcess.HasExited) {
         Stop-Process -Id $ServerProcess.Id -Force -ErrorAction SilentlyContinue
         $ServerProcess.WaitForExit()
     }

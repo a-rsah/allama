@@ -70,6 +70,7 @@ function New-AllamaServerArguments {
     $arguments += @('--reasoning',[string]$Model.reasoning,'--flash-attn',[string]$options.flashAttention)
     if ($options.metrics) { $arguments += '--metrics' }
     $arguments += @('--host','127.0.0.1','--port',[string]$Model.port)
+    $arguments += @('--log-verbosity','2')
     return $arguments
 }
 

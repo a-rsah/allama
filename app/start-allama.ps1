@@ -166,7 +166,7 @@ function Show-AppUpdateManager {
         Write-Host ''
         Write-UiMenuItem '1' $UiContract.actions.checkAppUpdates
         $autoCheckEnabled = [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
-        $autoCheckLabel = if ($autoCheckEnabled) { 'включена' } else { 'выключена' }
+        $autoCheckLabel = if ($autoCheckEnabled) { 'при запуске · каждые 10 минут' } else { 'выключена' }
         $installHint = if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) { "версия $availableVersion" } else { 'нет доступного обновления' }
         Write-UiMenuItem '2' $UiContract.actions.installAppUpdate $installHint
         Write-UiMenuItem '3' $UiContract.actions.toggleAutoUpdateCheck $autoCheckLabel
@@ -645,39 +645,64 @@ function Update-ModelServerSettings {
 
 $startupRegistry = Get-Registry
 if ([bool](Get-UpdatePreferenceValue -Registry $startupRegistry -Name 'autoCheckUpdates' -DefaultValue $true)) {
-    [void](& (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot)
+    [void](& (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot -ForceCheck)
 }
 
-while ($true) {
-    Show-Overview
-    Write-UiSection $UiContract.homeSections.models
-    Write-UiMenuItem '1' $UiContract.actions.addModel
-    Write-UiMenuItem '2' $UiContract.actions.startModel
-    Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
-    Write-UiSection $UiContract.homeSections.system
-    Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
-    Write-UiMenuItem '5' $UiContract.actions.manageIntegrations
-    Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
-    Write-UiMenuItem '0' $UiContract.actions.exit -Muted
-    Write-Host ''
-    $choice = Read-UiChoice 'Выбери действие'
-    try {
-        switch ($choice) {
-            '1' { & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot }
-            '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
-            '3' { Show-ModelManager }
-            '4' { Show-EngineManager }
-            '5' { Show-IntegrationManager }
-            '6' { Show-AppUpdateManager }
-            '0' { return }
-            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+function Start-PeriodicAppUpdateCheck {
+    param([Parameter(Mandatory = $true)][string]$Root)
+    return Start-Job -Name 'Allama-AppUpdateCheck' -ArgumentList $Root -ScriptBlock {
+        param($jobProjectRoot)
+        Import-Module (Join-Path $jobProjectRoot 'app\lib\allama-state.psm1') -Force
+        while ($true) {
+            Start-Sleep -Seconds 600
+            try {
+                $jobState = Read-AllamaRegistry -Paths (Get-AllamaPaths -ProjectRoot $jobProjectRoot)
+                if ([bool]$jobState.preferences.autoCheckUpdates) {
+                    [void](& (Join-Path $jobProjectRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $jobProjectRoot)
+                }
+            } catch { }
         }
-    } catch {
-        Write-Host ''
-        Write-Host '  [error] ' -NoNewline -ForegroundColor Red
-        Write-Host $_.Exception.Message -ForegroundColor Red
     }
-    if ($script:ExitAfterAppUpdate) { return }
-    Write-Host ''
-    [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+}
+
+$updateCheckJob = Start-PeriodicAppUpdateCheck -Root $ProjectRoot
+try {
+    while ($true) {
+        Show-Overview
+        Write-UiSection $UiContract.homeSections.models
+        Write-UiMenuItem '1' $UiContract.actions.addModel
+        Write-UiMenuItem '2' $UiContract.actions.startModel
+        Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
+        Write-UiSection $UiContract.homeSections.system
+        Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
+        Write-UiMenuItem '5' $UiContract.actions.manageIntegrations
+        Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
+        Write-UiMenuItem '0' $UiContract.actions.exit -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери действие'
+        try {
+            switch ($choice) {
+                '1' { & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot }
+                '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
+                '3' { Show-ModelManager }
+                '4' { Show-EngineManager }
+                '5' { Show-IntegrationManager }
+                '6' { Show-AppUpdateManager }
+                '0' { return }
+                default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+            }
+        } catch {
+            Write-Host ''
+            Write-Host '  [error] ' -NoNewline -ForegroundColor Red
+            Write-Host $_.Exception.Message -ForegroundColor Red
+        }
+        if ($script:ExitAfterAppUpdate) { return }
+        Write-Host ''
+        [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+    }
+} finally {
+    if ($updateCheckJob) {
+        Stop-Job -Job $updateCheckJob -ErrorAction SilentlyContinue
+        Remove-Job -Job $updateCheckJob -Force -ErrorAction SilentlyContinue
+    }
 }

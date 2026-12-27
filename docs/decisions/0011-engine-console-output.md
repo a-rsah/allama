@@ -1,6 +1,6 @@
 # ADR 0011: Оформление вывода llama-server
 
-- Status: Accepted
+- Status: Superseded by [ADR 0012](0012-compact-server-console.md)
 - Date: 2026-12-27
 
 ## Контекст

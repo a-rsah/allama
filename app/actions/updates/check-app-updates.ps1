@@ -19,7 +19,7 @@ foreach ($preference in @(@{ Name = 'autoCheckUpdates'; Value = $true },@{ Name 
 
 if (-not $ForceCheck -and $registry.preferences.updateCheckCheckedAt) {
     $previousCheck = [DateTimeOffset]::Parse([string]$registry.preferences.updateCheckCheckedAt,[Globalization.CultureInfo]::InvariantCulture)
-    if (($now - $previousCheck.ToUniversalTime()).TotalHours -lt 24) {
+    if (($now - $previousCheck.ToUniversalTime()).TotalMinutes -lt 10) {
         $available = $registry.preferences.updateAvailableVersion
         if ($registry.preferences.updateCheckLastError) {
             return [pscustomobject]@{
@@ -52,6 +52,7 @@ try {
     $latestVersion = [version]$latestVersionText
     $releaseUrl = [string]$release.html_url
     if ($releaseUrl -notmatch '^https://github\.com/a-rsah/allama/releases/tag/v\d+\.\d+\.\d+$') { throw 'GitHub вернул некорректную ссылку на релиз.' }
+    $registry = Read-AllamaRegistry -Paths $paths
     $registry.preferences.updateAvailableVersion = if ($latestVersion -gt $currentVersion) { $latestVersionText } else { $null }
     $registry.preferences.updateReleaseUrl = if ($latestVersion -gt $currentVersion) { $releaseUrl } else { $null }
     $registry.preferences.updateCheckCheckedAt = $now.ToString('o')
@@ -67,6 +68,7 @@ try {
     }
 }
 catch {
+    try { $registry = Read-AllamaRegistry -Paths $paths } catch { }
     $registry.preferences.updateCheckCheckedAt = $now.ToString('o')
     $registry.preferences.updateCheckLastError = $_.Exception.Message
     try { Write-AllamaRegistry -Paths $paths -Registry $registry } catch { }

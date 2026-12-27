@@ -1,6 +1,6 @@
 # ADR 0008: Проверка обновлений Allama без встроенной установки
 
-- Status: Accepted
+- Status: Accepted; check interval superseded in part by [ADR 0013](0013-app-update-check-interval.md)
 - Date: 2026-12-26
 - Installation decision superseded in part by [ADR 0010](0010-in-app-updater.md).
 

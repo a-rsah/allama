@@ -18,13 +18,7 @@ function Read-AllamaProcessOutput {
         $line = $stream.Task.Result
         if ($null -eq $line) { $stream.Eof = $true; continue }
 
-        $tone = 'muted'
-        $marker = '[i]'
-        if ($line -match '(?i)(?:^|\s)(?:E|ERROR|FATAL)(?:\s|:|$)') { $tone = 'error'; $marker = '[x]' }
-        elseif ($line -match '(?i)(?:^|\s)(?:W|WARN|WARNING)(?:\s|:|$)') { $tone = 'warning'; $marker = '[!]'}
-        elseif ($line -match '(?i)(?:^|\s)(?:I|INFO)(?:\s|:|$)') { $tone = 'text' }
-
-        $records.Add([pscustomobject]@{ Stream = [string]$stream.Name; Text = [string]$line; Marker = $marker; Tone = $tone })
+        $records.Add([pscustomobject]@{ Stream = [string]$stream.Name; Text = [string]$line })
         $stream.Task = $stream.Reader.ReadLineAsync()
     }
     return $records.ToArray()

@@ -54,6 +54,7 @@ try {
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
     Assert-True ($entries -contains 'app/lib/allama-ui.psm1') 'UI contract reader is packaged'
     Assert-True ($entries -contains 'app/lib/allama-process-output.psm1') 'Server output reader is packaged'
+    Assert-True ($entries -contains 'app/lib/allama-server-console.psm1') 'Server log parser and console presenter are packaged'
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
@@ -101,13 +102,22 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.2.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.3.0' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
     Assert-Equal $uiContract.actions.manageIntegrations 'Интеграции' 'Home menu uses the label for the integrations screen'
     Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Восстановить интеграцию OpenCode' 'Shared UI contract defines the connector-specific repair action'
     $startSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\start-allama.ps1') -Encoding UTF8 -Raw
+    $startupCheckStart = $startSource.IndexOf('$startupRegistry = Get-Registry')
+    $startupCheckEnd = $startSource.IndexOf('while ($true)',[Math]::Max(0,$startupCheckStart),[StringComparison]::Ordinal)
+    Assert-True ($startupCheckStart -ge 0 -and $startupCheckEnd -gt $startupCheckStart) 'Automatic update check is part of startup before the home loop'
+    $startupCheckBlock = $startSource.Substring($startupCheckStart,$startupCheckEnd - $startupCheckStart)
+    Assert-True ($startupCheckBlock.Contains("Name 'autoCheckUpdates'")) 'Startup update checking respects the automatic check preference'
+    Assert-True ($startupCheckBlock.Contains('check-app-updates.ps1') -and $startupCheckBlock.Contains('-ForceCheck)')) 'Startup always performs a fresh automatic check when enabled'
+    Assert-True ($startSource.Contains('Start-Sleep -Seconds 600')) 'Background update checker waits ten minutes between checks while the application is open'
+    Assert-True ($startSource.Contains("Start-Job -Name 'Allama-AppUpdateCheck'")) 'Periodic update checks run independently of interactive menu input'
+    Assert-True ($startSource.Contains('Stop-Job -Job $updateCheckJob')) 'Periodic update checker is stopped when the application exits'
     Assert-True ($startSource.Contains('Get-ConnectorStates -Registry $registry')) 'Home and integrations screens read connector state through the generic connector list'
     Assert-True ($startSource -notmatch "connectors\.PSObject\.Properties\['opencode'\]") 'Home and integrations screens do not hardcode a single connector registry entry'
     Assert-Equal $uiContract.actions.manageAppUpdates 'Обновление' 'Shared UI contract defines application update settings'
@@ -143,7 +153,7 @@ try {
     Assert-Equal $registry.schemaVersion 2 'Fresh registry uses schema version 2'
     Assert-Equal $registry.preferences.defaultOutputLimit 8192 'Fresh registry has the default output limit'
     Assert-Equal $registry.preferences.defaultReasoning 'auto' 'Fresh registry has automatic reasoning by default'
-    Assert-Equal $registry.preferences.autoCheckUpdates $true 'Fresh registry enables daily application update checks'
+    Assert-Equal $registry.preferences.autoCheckUpdates $true 'Fresh registry enables automatic application update checks'
     $formattedFixture = ConvertTo-AllamaJson -Value ([pscustomobject]@{ top = [pscustomobject]@{ inner = 1 } })
     $expectedFormattedFixture = @('{','  "top": {','    "inner": 1','  }','}') -join "`n"
     Assert-Equal $formattedFixture $expectedFormattedFixture 'JSON formatter uses stable two-space indentation in both PowerShell versions'
@@ -156,6 +166,34 @@ try {
     $normalizedRegistryJson = Get-Content -LiteralPath $paths.Registry -Encoding UTF8 -Raw
     Assert-True ($normalizedRegistryJson.Contains("`n  `"schemaVersion`": 2,")) 'Existing registry is normalized to two-space JSON formatting'
     Assert-True (-not $normalizedRegistryJson.Contains('"schemaVersion":  1')) 'Registry JSON has no spaced value alignment'
+
+    $mockRegistry = Read-AllamaRegistry -Paths $paths
+    $mockRegistry.preferences.updateCheckCheckedAt = ([DateTimeOffset]::UtcNow.AddMinutes(-9)).ToString('o')
+    $mockRegistry.preferences.updateCheckLastError = $null
+    $mockRegistry.preferences.updateAvailableVersion = $null
+    $mockRegistry.preferences.updateReleaseUrl = $null
+    Write-AllamaRegistry -Paths $paths -Registry $mockRegistry
+    $global:updateCheckMockCalls = 0
+    function global:Invoke-RestMethod {
+        [CmdletBinding()]
+        param([string]$Uri,[string]$Method,[hashtable]$Headers,[int]$TimeoutSec)
+        $global:updateCheckMockCalls++
+        return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = 'v1.4.0'; html_url = 'https://github.com/a-rsah/allama/releases/tag/v1.4.0' }
+    }
+    try {
+        $recentCheck = & (Join-Path $portableRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $portableRoot
+        Assert-True $recentCheck.Cached 'Automatic update checker reuses a result younger than 10 minutes'
+        Assert-Equal $global:updateCheckMockCalls 0 'Update checker makes no network request inside the 10-minute window'
+        $mockRegistry = Read-AllamaRegistry -Paths $paths
+        $mockRegistry.preferences.updateCheckCheckedAt = ([DateTimeOffset]::UtcNow.AddMinutes(-11)).ToString('o')
+        Write-AllamaRegistry -Paths $paths -Registry $mockRegistry
+        $expiredCheck = & (Join-Path $portableRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $portableRoot
+        Assert-Equal $global:updateCheckMockCalls 1 'Automatic update check reaches GitHub after 10 minutes'
+        Assert-Equal $expiredCheck.Status 'available' 'Update checker reports a mocked newer stable release'
+        $forcedCheck = & (Join-Path $portableRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $portableRoot -ForceCheck
+        Assert-Equal $global:updateCheckMockCalls 2 'Manual forced update check bypasses the 10-minute cache'
+    } finally { Remove-Item Function:\global:Invoke-RestMethod -ErrorAction SilentlyContinue }
+
     $nativeEcho = Invoke-AllamaExecutable -FilePath $env:ComSpec -Arguments @('/c','echo contract')
     Assert-Equal $nativeEcho.ExitCode 0 'Native executable helper returns a successful exit code'
     Assert-True ($nativeEcho.Output -contains 'contract') 'Native executable helper captures stdout'
@@ -207,13 +245,45 @@ try {
     $infoRecord = @($outputRecords | Where-Object { $_.Text -ceq 'I srv fixture-info' })[0]
     $warningRecord = @($outputRecords | Where-Object { $_.Text -ceq 'W srv fixture-warning' })[0]
     $errorRecord = @($outputRecords | Where-Object { $_.Text -ceq 'E srv fixture-error' })[0]
-    Assert-Equal $infoRecord.Marker '[i]' 'Info output receives the Allama info marker'
-    Assert-Equal $infoRecord.Tone 'text' 'Info output receives the Allama text tone'
-    Assert-Equal $warningRecord.Marker '[!]' 'Warning output receives the Allama warning marker'
-    Assert-Equal $warningRecord.Tone 'warning' 'Warning output receives the Allama warning tone'
-    Assert-Equal $errorRecord.Marker '[x]' 'Error output receives the Allama error marker'
-    Assert-Equal $errorRecord.Tone 'error' 'Error output receives the Allama error tone'
+    Assert-Equal $infoRecord.Text 'I srv fixture-info' 'Process output reader preserves original stdout text'
+    Assert-Equal $warningRecord.Text 'W srv fixture-warning' 'Process output reader preserves original warning text'
+    Assert-Equal $errorRecord.Text 'E srv fixture-error' 'Process output reader preserves original error text'
     Assert-Equal $errorRecord.Stream 'stderr' 'Output records preserve their source stream'
+
+    Import-Module (Join-Path $portableRoot 'app\lib\allama-server-console.psm1') -Force
+    $consoleState = New-AllamaServerConsoleState
+    $infoLog = ConvertFrom-AllamaServerLogRecord -Record ([pscustomobject]@{ Stream = 'stdout'; Text = '0.00.123.578 I slot print_timing: n_gen = 100, tg = 15.84 t/s' })
+    Assert-Equal $infoLog.Kind 'info' 'Server log parser recognizes structured info records'
+    Assert-Equal $infoLog.Component 'slot' 'Server log parser preserves the component name'
+    $securityEvent = @(Add-AllamaServerLogRecord -State $consoleState -Record ([pscustomobject]@{ Stream = 'stderr'; Text = '0.00.124.273 W srv server_setup: security: no API key is set and CORS allows all origins' }))
+    Assert-Equal $securityEvent.Count 1 'Server log parser emits a server warning'
+    Assert-Equal $securityEvent[0].Tone 'warning' 'Server warning uses the warning tone'
+    Assert-True ($securityEvent[0].Text.Contains('no API key is set')) 'Server warning keeps its actionable message'
+    $errorEvent = @(Add-AllamaServerLogRecord -State $consoleState -Record ([pscustomobject]@{ Stream = 'stderr'; Text = '0.01.124.273 E srv server: failed to load model' }))
+    Assert-Equal $errorEvent[0].Marker '[x]' 'Server error receives the Allama error marker'
+    Assert-Equal $errorEvent[0].Tone 'error' 'Server error receives the Allama error tone'
+    foreach ($warningLine in @(
+        '0.00.916.819 W load: control-looking token:     50 ''<|tool_response>'' was not control-type; this is probably a bug in the model. its type will be overridden',
+        '0.00.916.820 W load: control-looking token:    212 ''</s>'' was not control-type; this is probably a bug in the model. its type will be overridden',
+        '0.00.946.872 W load: ''</s>'' is a normal token here, removing it from EOG list'
+    )) {
+        $null = Add-AllamaServerLogRecord -State $consoleState -Record ([pscustomobject]@{ Stream = 'stderr'; Text = $warningLine }) -DeferTokenizerWarnings
+    }
+    $tokenizerEvents = @(Complete-AllamaServerTokenizerWarnings -State $consoleState)
+    Assert-Equal $tokenizerEvents.Count 2 'Tokenizer warnings collapse into a summary and one detail line'
+    Assert-True ($tokenizerEvents[0].Text.Contains('3 замечаний')) 'Tokenizer warning summary reports the grouped count'
+    Assert-True ($tokenizerEvents[1].Text.Contains('50') -and $tokenizerEvents[1].Text.Contains('212') -and $tokenizerEvents[1].Text.Contains('EOG')) 'Tokenizer warning details preserve token IDs and EOG information'
+    $slotStart = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":0}]}]'
+    $slotProgress = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":10}]}]'
+    $slotFinished = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":false,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":11}]}]'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotStart -Now ([DateTime]::UtcNow))
+    Assert-Equal $slotEvents[0].Kind 'progress' 'Slot snapshot renders one progress event'
+    Assert-True ($slotEvents[0].Text.Contains('обработка входа')) 'Slot snapshot identifies prompt processing'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgress -Now ([DateTime]::UtcNow.AddSeconds(1)))
+    Assert-True ($slotEvents[0].Text.Contains('10 ток.') -and $slotEvents[0].Text.Contains('ток/с')) 'Slot progress reports generated tokens and sampled throughput'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotFinished -Now ([DateTime]::UtcNow.AddSeconds(2)))
+    Assert-Equal $slotEvents[0].Marker '[ok]' 'Completed slot renders a completion summary'
+    Assert-True ($slotEvents[0].Text.Contains('ответ 11 ток.')) 'Completion summary uses the final decoded-token count'
 
     Assert-Throws { Assert-AllamaRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
     $previousSchema = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
@@ -328,6 +398,7 @@ try {
     Assert-True ($cpuArgs -contains '--kv-offload') 'Default server arguments include enabled KV offload'
     Assert-True ($cpuArgs -contains '--jinja') 'Default server arguments include Jinja'
     Assert-True (-not ($cpuArgs -contains '--metrics')) 'Metrics are not enabled by default'
+    Assert-Equal $cpuArgs[([Array]::IndexOf($cpuArgs,'--log-verbosity') + 1)] '2' 'Default server logging keeps warnings and errors while suppressing info noise'
     & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting KvOffload -Value off
     & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Fit -Value off
     & (Join-Path $portableRoot 'app\actions\models\update-model-server-settings.ps1') -ProjectRoot $portableRoot -ModelId $model.id -Setting Metrics -Value on
