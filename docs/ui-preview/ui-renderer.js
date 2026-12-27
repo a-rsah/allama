@@ -84,10 +84,11 @@ window.allamaUiRenderer = {
     return `${this.indent(contract)}<span class="${this.toneClass(contract, 'muted')}">${this.escapeHtml(labelText + labelPadding)} : </span><span class="${this.toneClass(contract, 'text')}">${this.escapeHtml(this.normalizeText(value))}</span>`;
   },
 
-  listItem(contract, index, label, stateName) {
+  listItem(contract, index, label, stateName, selectable = false) {
     const state = contract.listStates[stateName];
     if (!state) throw new Error(`Unknown UI list state: ${stateName}`);
-    return `${this.indent(contract)}<span class="${this.toneClass(contract, 'accent')}">[${this.escapeHtml(index)}] </span><span class="${this.toneClass(contract, 'active')}">${this.escapeHtml(this.normalizeText(label))}</span>  <span class="${this.toneClass(contract, state.tone)}">[${this.escapeHtml(this.normalizeText(state.label))}]</span>`;
+    const prompt = selectable ? `<span class="${this.toneClass(contract, 'accent')}">${this.escapeHtml(contract.layout.promptMarker)} </span>` : '';
+    return `${this.indent(contract)}${prompt}<span class="${this.toneClass(contract, 'action')}">[${this.escapeHtml(index)}] </span><span class="${this.toneClass(contract, 'active')}">${this.escapeHtml(this.normalizeText(label))}</span>  <span class="${this.toneClass(contract, state.tone)}">${this.escapeHtml(this.normalizeText(state.label))}</span>`;
   },
 
   progressBar(contract, action, name, fraction, detail) {

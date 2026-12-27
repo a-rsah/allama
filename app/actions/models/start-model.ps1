@@ -44,8 +44,8 @@ $kvState = if ($ServerOptions.kvOffload) { 'вкл' } else { 'выкл' }
 Write-AllamaUiDetail -Contract $UiContract -Label 'GPU layers' -Value ("{0} · fit {1} · KV offload {2}" -f $ServerOptions.gpuLayers,$fitState,$kvState)
 
 function Write-AllamaCapturedServerLine {
-    param([Parameter(Mandatory = $true)]$State,[Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)]$Record,[switch]$DeferTokenizerWarnings)
-    foreach ($event in @(Add-AllamaServerLogRecord -State $State -Record $Record -DeferTokenizerWarnings:$DeferTokenizerWarnings)) {
+    param([Parameter(Mandatory = $true)]$State,[Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)]$Record)
+    foreach ($event in @(Add-AllamaServerLogRecord -State $State -Record $Record)) {
         Write-AllamaServerConsoleEvent -State $State -Contract $Contract -Event $event
     }
 }
@@ -76,19 +76,16 @@ try {
         if ($ServerProcess.HasExited) {
             while (@($streams | Where-Object { -not $_.Eof }).Count -gt 0) {
                 foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
-                    Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record -DeferTokenizerWarnings
+                    Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record
                 }
                 Start-Sleep -Milliseconds 30
-            }
-            foreach ($event in @(Complete-AllamaServerTokenizerWarnings -State $ConsoleState)) {
-                Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
             }
             throw "llama-server завершился при запуске с кодом $($ServerProcess.ExitCode)."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds(1)
         while ([DateTime]::UtcNow -lt $deadline) {
             foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
-                Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record -DeferTokenizerWarnings
+                Write-AllamaCapturedServerLine -State $ConsoleState -Contract $UiContract -Record $record
             }
             try {
                 $Properties = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/props" -TimeoutSec 1
@@ -99,12 +96,8 @@ try {
         if ($serverReady) { break }
     }
     if (-not $serverReady) { throw 'llama-server не сообщил подобранный контекст через /props.' }
-    foreach ($event in @(Complete-AllamaServerTokenizerWarnings -State $ConsoleState)) {
-        Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
-    }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
     Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = "Модель готова · контекст $ActualContext токенов" })
-    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = "Сервер работает · ожидаю запросы · 127.0.0.1:$Port" })
     $webUiUri = [uri]("http://127.0.0.1:{0}/" -f $Port)
     $webUiStatus = Get-AllamaServerWebUiStatus -Uri $webUiUri
     if ($webUiStatus.Available) {

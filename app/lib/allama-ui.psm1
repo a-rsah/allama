@@ -1,4 +1,4 @@
-function Get-AllamaUiContract {
+﻿function Get-AllamaUiContract {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
 
@@ -54,14 +54,16 @@ function Write-AllamaUiDetail {
 
 function Write-AllamaUiListItem {
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][object]$Contract,[Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State)
+    param([Parameter(Mandatory = $true)][object]$Contract,[Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State,[switch]$Selectable)
     $stateProperty = $Contract.listStates.PSObject.Properties[$State]
     if (-not $stateProperty) { throw "UI list state '$State' is missing from the shared contract." }
     $stateDefinition = $stateProperty.Value
-    Write-Host (Get-AllamaUiIndent -Contract $Contract) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'accent')
+    $prefix = Get-AllamaUiIndent -Contract $Contract
+    if ($Selectable) { $prefix += [string]$Contract.layout.promptMarker + ' ' }
+    Write-Host $prefix -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'accent')
     Write-Host ("[{0}] " -f $Index) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'action')
     Write-Host (Format-AllamaUiText -Text $Label) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'active')
-    Write-Host ("  [{0}]" -f (Format-AllamaUiText -Text ([string]$stateDefinition.label))) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone ([string]$stateDefinition.tone))
+    Write-Host ("  {0}" -f (Format-AllamaUiText -Text ([string]$stateDefinition.label))) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone ([string]$stateDefinition.tone))
 }
 
 function Write-AllamaUiBrandHeader {

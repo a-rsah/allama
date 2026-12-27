@@ -2,12 +2,12 @@
 
 function New-AllamaServerConsoleState {
     return [pscustomobject]@{
-        TokenizerWarnings = (New-Object 'System.Collections.Generic.List[object]')
         Slots = @{}
         LastProgressText = ''
         ProgressLineLength = 0
         ProgressVisible = $false
         LastProgressAt = [DateTime]::MinValue
+        ActivityStarted = $false
     }
 }
 
@@ -59,16 +59,11 @@ function Add-AllamaServerLogRecord {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]$State,
-        [Parameter(Mandatory = $true)]$Record,
-        [switch]$DeferTokenizerWarnings
+        [Parameter(Mandatory = $true)]$Record
     )
 
     $event = ConvertFrom-AllamaServerLogRecord -Record $Record
-    if ($event.Kind -eq 'tokenizer-warning') {
-        $State.TokenizerWarnings.Add($event)
-        if ($DeferTokenizerWarnings) { return @() }
-        return @(Complete-AllamaServerTokenizerWarnings -State $State)
-    }
+    if ($event.Kind -eq 'tokenizer-warning') { return @() }
     if ($event.Kind -eq 'info' -or $event.Kind -eq 'diagnostic') { return @() }
     if ($event.Kind -eq 'raw') {
         return @([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = $event.Message })
@@ -80,25 +75,6 @@ function Add-AllamaServerLogRecord {
     $status = if ($event.Kind -eq 'error') { 'error' } else { 'warn' }
     $prefix = if ($event.Component) { "$($event.Component): " } else { '' }
     return @([pscustomobject]@{ Kind = 'line'; Status = $status; Text = ($prefix + $event.Message) })
-}
-
-function Complete-AllamaServerTokenizerWarnings {
-    [CmdletBinding()]
-    param([Parameter(Mandatory = $true)]$State)
-
-    if ($State.TokenizerWarnings.Count -eq 0) { return @() }
-    $warnings = @($State.TokenizerWarnings.ToArray())
-    $State.TokenizerWarnings.Clear()
-    $controlTokens = @($warnings | Where-Object { $_.DetailType -eq 'control-looking' } | ForEach-Object { '{0} «{1}»' -f $_.TokenId,$_.Token } | Select-Object -Unique)
-    $eogTokens = @($warnings | Where-Object { $_.DetailType -eq 'eog-removal' } | ForEach-Object { '«{0}»' -f $_.Token } | Select-Object -Unique)
-    $details = @()
-    if ($controlTokens.Count -gt 0) { $details += ('control-токены: ' + ($controlTokens -join ', ')) }
-    if ($eogTokens.Count -gt 0) { $details += ('удалены из EOG: ' + ($eogTokens -join ', ')) }
-
-    $result = New-Object 'System.Collections.Generic.List[object]'
-    $result.Add([pscustomobject]@{ Kind = 'line'; Status = 'warn'; Text = ('Токенизатор модели: {0} замечаний' -f $warnings.Count) })
-    if ($details.Count -gt 0) { $result.Add([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = ($details -join ' · ') }) }
-    return $result.ToArray()
 }
 
 function ConvertFrom-AllamaServerSlots {
@@ -258,6 +234,12 @@ function Write-AllamaServerConsoleEvent {
     $marker = [string]$statusProperty.Value.marker
     $tone = [string]$toneProperty.Value.terminal
     $line = (' ' * [int]$Contract.layout.indent) + $marker + ' ' + (Format-AllamaUiText -Text ([string]$Event.Text))
+    $isRequestActivity = $Event.Kind -ceq 'progress' -or ($Event.Kind -ceq 'line' -and [string]$Event.Text -match '^Запрос #')
+    if ($isRequestActivity -and -not $State.ActivityStarted) {
+        Complete-AllamaServerConsoleProgress -State $State
+        Write-Host ''
+        $State.ActivityStarted = $true
+    }
     if ($Event.Kind -eq 'progress') {
         $padding = [Math]::Max(0,[int]$State.ProgressLineLength - $line.Length)
         Write-Host -NoNewline ("`r" + $line + (' ' * $padding)) -ForegroundColor $tone
@@ -275,4 +257,4 @@ function Complete-AllamaServerConsoleProgress {
     if ($State.ProgressVisible) { Write-Host ''; $State.ProgressVisible = $false; $State.ProgressLineLength = 0 }
 }
 
-Export-ModuleMember -Function New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, Complete-AllamaServerTokenizerWarnings, ConvertFrom-AllamaServerSlots, Test-AllamaServerWebUiResponse, Get-AllamaServerWebUiStatus, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress
+Export-ModuleMember -Function New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, ConvertFrom-AllamaServerSlots, Test-AllamaServerWebUiResponse, Get-AllamaServerWebUiStatus, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress

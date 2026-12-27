@@ -71,36 +71,14 @@ function Write-UiDetail {
 }
 
 function Write-UiListItem {
-    param([Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State)
-    Write-AllamaUiListItem -Contract $UiContract -Index $Index -Label $Label -State $State
+    param([Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State,[switch]$Selectable)
+    Write-AllamaUiListItem -Contract $UiContract -Index $Index -Label $Label -State $State -Selectable:$Selectable
 }
 
 function Read-UiChoice {
     param([string]$Prompt = 'Выбери пункт (Enter — назад)')
     Write-AllamaUiPrompt -Contract $UiContract -Text $Prompt
     return Read-Host
-}
-
-function Read-ModelSelection {
-    $models = @(Get-RegisteredModels)
-    if ($models.Count -eq 0) {
-        Write-Host ''
-        Write-UiSection $UiContract.screens.modelSelection.title
-        Write-UiStatus -State 'warn' -Text 'Моделей пока нет'
-        Write-UiText -Text ("Вернись на главный экран и выбери «{0}»" -f $UiContract.actions.addModel) -Tone 'muted'
-        return $null
-    }
-    for ($i = 0; $i -lt $models.Count; $i++) {
-        $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        $state = if ($missingFiles -eq 0) { 'available' } else { 'missingFile' }
-        Write-UiListItem -Index ([string]($i + 1)) -Label $models[$i].displayName -State $state
-    }
-    Write-Host ''
-    $answer = Read-UiChoice 'Номер модели (Enter — назад)'
-    if (-not $answer) { return $null }
-    $number = 0
-    if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $models.Count) { throw 'Такой модели в списке нет.' }
-    return $models[$number - 1]
 }
 
 function Show-Overview {
@@ -125,32 +103,33 @@ function Show-Overview {
     if ($selected) {
         $serverPath = Join-Path (Join-Path $Paths.Engines $selected.relativePath) 'llama-server.exe'
         $engineReady = Test-Path -LiteralPath $serverPath -PathType Leaf
-        if ($engineReady) { Write-UiStatus -State 'ok' -Text ("Движок: {0} · {1} (build {2})" -f $selected.displayName,$selected.stableTag,$selected.buildTag) }
-        else { Write-UiStatus -State 'warn' -Text ("Движок: не найден llama-server.exe для {0}" -f $selected.displayName) }
+        if ($engineReady) { $engineStatus = $UiContract.homeStatusStates.engineReady; $engineSummary = "Движок: {0} · {1} (build {2})" -f $selected.displayName,$selected.stableTag,$selected.buildTag }
+        else { $engineStatus = $UiContract.homeStatusStates.engineUnavailable; $engineSummary = "Движок: не найден llama-server.exe для {0}" -f $selected.displayName }
     }
-    else { Write-UiStatus -State 'warn' -Text 'Движок: не выбран' }
+    else { $engineStatus = $UiContract.homeStatusStates.engineUnavailable; $engineSummary = 'Движок: не выбран' }
     $models = @($registry.models)
     $availableModels = @($models | Where-Object {
         $missingFiles = @($_.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
         $missingFiles -eq 0
     })
-    if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Модели: пока нет зарегистрированных GGUF' }
-    elseif ($availableModels.Count -lt $models.Count -and $engineReady) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} готовы к запуску; проверь остальные GGUF" -f $availableModels.Count,$models.Count) }
-    elseif ($availableModels.Count -lt $models.Count) { Write-UiStatus -State 'warn' -Text ("Модели: {0} из {1} с доступными файлами; у остальных GGUF не найден" -f $availableModels.Count,$models.Count) }
-    elseif (-not $engineReady) { Write-UiStatus -State 'info' -Text ("Модели: {0} из {1} с доступными файлами; выбери движок для запуска" -f $availableModels.Count,$models.Count) }
-    else { Write-UiStatus -State 'ok' -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
+    if ($models.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.modelsEmpty -Text 'Модели: пока нет зарегистрированных GGUF' }
+    elseif ($availableModels.Count -lt $models.Count -and $engineReady) { Write-UiStatus -State $UiContract.homeStatusStates.modelsUnavailable -Text ("Модели: {0} из {1} готовы к запуску; проверь остальные GGUF" -f $availableModels.Count,$models.Count) }
+    elseif ($availableModels.Count -lt $models.Count) { Write-UiStatus -State $UiContract.homeStatusStates.modelsUnavailable -Text ("Модели: {0} из {1} с доступными файлами; у остальных GGUF не найден" -f $availableModels.Count,$models.Count) }
+    elseif (-not $engineReady) { Write-UiStatus -State $UiContract.homeStatusStates.modelsWaitingForEngine -Text ("Модели: {0} из {1} с доступными файлами; выбери движок для запуска" -f $availableModels.Count,$models.Count) }
+    else { Write-UiStatus -State $UiContract.homeStatusStates.modelsReady -Text ("Модели: {0} готовы к запуску" -f $availableModels.Count) }
+    Write-UiStatus -State $engineStatus -Text $engineSummary
     $connectors = @(Get-ConnectorStates -Registry $registry)
     $enabledConnectors = @($connectors | Where-Object { $_.Enabled })
     $connectorsNeedingSync = @($enabledConnectors | Where-Object { $_.Status -ceq 'needs-sync' })
-    if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Коннекторы: ещё не настроены' }
-    elseif ($enabledConnectors.Count -eq 0) { Write-UiStatus -State 'off' -Text 'Коннекторы: все выключены' }
+    if ($connectors.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.connectorsUnconfigured -Text 'Коннекторы: ещё не настроены' }
+    elseif ($enabledConnectors.Count -eq 0) { Write-UiStatus -State $UiContract.homeStatusStates.connectorsDisabled -Text 'Коннекторы: все выключены' }
     elseif ($connectorsNeedingSync.Count -gt 0) {
-        Write-UiStatus -State 'warn' -Text ("Коннекторы: нужна синхронизация ({0} из {1})" -f $connectorsNeedingSync.Count,$enabledConnectors.Count)
+        Write-UiStatus -State $UiContract.homeStatusStates.connectorsNeedsSync -Text ("Коннекторы: нужна синхронизация ({0} из {1})" -f $connectorsNeedingSync.Count,$enabledConnectors.Count)
     }
     elseif (@($enabledConnectors | Where-Object { $_.Status -ne 'synced' }).Count -eq 0) {
-        Write-UiStatus -State 'ok' -Text ("Коннекторы: синхронизированы ({0})" -f $enabledConnectors.Count)
+        Write-UiStatus -State $UiContract.homeStatusStates.connectorsReady -Text ("Коннекторы: синхронизированы ({0})" -f $enabledConnectors.Count)
     }
-    else { Write-UiStatus -State 'info' -Text ("Коннекторы: ожидают синхронизации ({0})" -f $enabledConnectors.Count) }
+    else { Write-UiStatus -State $UiContract.homeStatusStates.connectorsPending -Text ("Коннекторы: ожидают синхронизации ({0})" -f $enabledConnectors.Count) }
 }
 
 function Show-AppUpdateManager {
@@ -159,16 +138,14 @@ function Show-AppUpdateManager {
         Clear-Host
         Write-UiSection $UiContract.screens.updates.title
         $availableVersion = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
-        $releaseUrl = Get-UpdatePreferenceValue -Registry $registry -Name 'updateReleaseUrl' -DefaultValue $null
         if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) {
             Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $availableVersion)
-            Write-UiDetail -Label 'Релиз' -Value $releaseUrl
         } else {
             $lastUpdateError = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckLastError' -DefaultValue $null
             if ($lastUpdateError) {
                 Write-UiStatus -State 'warn' -Text 'Не удалось получить актуальный статус обновлений'
                 Write-UiDetail -Label 'Причина' -Value $lastUpdateError
-            } else { Write-UiStatus -State 'info' -Text ("Установлена последняя проверенная версия {0}" -f $UiContract.version) }
+            } else { Write-UiStatus -State 'ok' -Text ("Установлена версия {0}" -f $UiContract.version) }
         }
         $lastUpdateCheck = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckCheckedAt' -DefaultValue $null
         if ($lastUpdateCheck) {
@@ -192,7 +169,6 @@ function Show-AppUpdateManager {
                 Write-Host ''
                 if ($result.Status -eq 'available') {
                     Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $result.AvailableVersion)
-                    Write-UiDetail -Label 'Открой релиз' -Value $result.ReleaseUrl
                 } elseif ($result.Status -eq 'current') {
                     Write-UiStatus -State 'ok' -Text ("У тебя последняя версия {0}" -f $UiContract.version)
                 } else {
@@ -267,7 +243,7 @@ function Read-EngineVariant {
         $variant = $Variants[$i]
         $installed = @((Get-Registry).engineBuilds.installed | Where-Object { $_.variantId -ceq $variant.variantId }) | Select-Object -First 1
         $state = if ($installed) { 'installed' } elseif (-not $variant.installable) { 'unavailable' } else { 'available' }
-        Write-UiListItem -Index ([string]($i + 1)) -Label $variant.displayName -State $state
+        Write-UiListItem -Index ([string]($i + 1)) -Label $variant.displayName -State $state -Selectable
         if (-not $variant.installable) { Write-UiDetail -Label 'Причина' -Value $variant.unavailableReason }
     }
     Write-Host ''
@@ -278,57 +254,40 @@ function Read-EngineVariant {
     return $Variants[$number - 1]
 }
 
-function Show-InstalledEngineManager {
+function Show-InstalledEngineBuild {
+    param([Parameter(Mandatory = $true)][string]$VariantId)
     while ($true) {
         $registry = Get-Registry
-        $installed = @($registry.engineBuilds.installed)
-        if ($installed.Count -eq 0) { return }
+        $build = @($registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
+        if (-not $build) { return }
+        $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
         Clear-Host
-        Write-UiSection $UiContract.screens.installed.title
-        foreach ($build in $installed) {
-            $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
-            $state = if ($isSelected) { 'selected' } else { 'installed' }
-            $installedIndex = [Array]::IndexOf($installed,$build) + 1
-            Write-UiListItem -Index ([string]$installedIndex) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state
-        }
+        Write-UiSection ("{0}: {1}" -f $UiContract.screens.installedBuild.title,$build.displayName)
+        Write-UiDetail -Label 'Версия' -Value $build.stableTag
+        Write-UiDetail -Label 'Build' -Value $build.buildTag
+        if ($isSelected) { Write-UiStatus -State 'ok' -Text 'Активная сборка' }
+        else { Write-UiStatus -State 'info' -Text 'Установлена' }
         Write-Host ''
-        $nextChoice = 1
-        $updateChoice = [string]$nextChoice
-        Write-UiMenuItem $updateChoice $UiContract.actions.updateInstalledEngines
-        $nextChoice++
-        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
-        $selectChoice = $null
-        if ($installed.Count -gt 1 -or -not $selectedBuild) {
-            $selectChoice = [string]$nextChoice
-            Write-UiMenuItem $selectChoice $UiContract.actions.selectActiveEngine
+        Write-UiMenuItem '1' $UiContract.actions.updateEngineBuild
+        $nextChoice = 2
+        $activateChoice = $null
+        if (-not $isSelected) {
+            $activateChoice = [string]$nextChoice
+            Write-UiMenuItem $activateChoice $UiContract.actions.activateEngineBuild
             $nextChoice++
         }
-        $deviceChoice = $null
-        if ($selectedBuild) {
-            $deviceChoice = [string]$nextChoice
-            Write-UiMenuItem $deviceChoice $UiContract.actions.showEngineDevices
-        }
+        $deviceChoice = [string]$nextChoice
+        Write-UiMenuItem $deviceChoice $UiContract.actions.showEngineDevices
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         if ($choice -eq '0') { return }
-        if ($choice -eq $updateChoice) {
-            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
-        } elseif ($selectChoice -and $choice -eq $selectChoice) {
-            for ($i = 0; $i -lt $installed.Count; $i++) {
-                $isSelected = $installed[$i].variantId -ceq $registry.engineBuilds.selectedVariantId
-                $state = if ($isSelected) { 'selected' } else { 'installed' }
-                Write-UiListItem -Index ([string]($i + 1)) -Label $installed[$i].displayName -State $state
-            }
-            Write-Host ''
-            $answer = Read-UiChoice 'Номер активной сборки (Enter — отмена)'
-            if ($answer) {
-                $number = 0
-                if (-not [int]::TryParse($answer,[ref]$number) -or $number -lt 1 -or $number -gt $installed.Count) { throw 'Такой установленной сборки нет.' }
-                & (Join-Path $PSScriptRoot 'actions\engines\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $installed[$number - 1].variantId
-            }
-        } elseif ($deviceChoice -and $choice -eq $deviceChoice) {
-            $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
+        if ($choice -eq '1') {
+            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
+        } elseif ($activateChoice -and $choice -eq $activateChoice) {
+            & (Join-Path $PSScriptRoot 'actions\engines\select-engine-build.ps1') -ProjectRoot $ProjectRoot -VariantId $VariantId
+        } elseif ($choice -eq $deviceChoice) {
+            $server = Join-Path (Join-Path $Paths.Engines $build.relativePath) 'llama-server.exe'
             $deviceCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--list-devices')
             if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
             $deviceCheck.Output | ForEach-Object { Write-UiText -Text $_ -Tone 'muted' }
@@ -337,6 +296,38 @@ function Show-InstalledEngineManager {
         }
         Write-Host ''
         [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+    }
+}
+
+function Show-InstalledEngineManager {
+    while ($true) {
+        $registry = Get-Registry
+        $installed = @($registry.engineBuilds.installed)
+        if ($installed.Count -eq 0) { return }
+        Clear-Host
+        Write-UiSection $UiContract.screens.installed.title
+        Write-UiMenuItem '1' $UiContract.actions.updateInstalledEngines
+        for ($i = 0; $i -lt $installed.Count; $i++) {
+            $build = $installed[$i]
+            $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
+            $state = if ($isSelected) { 'selected' } else { 'installed' }
+            Write-UiListItem -Index ([string]($i + 2)) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state -Selectable
+        }
+        Write-UiMenuItem '0' $UiContract.actions.back -Muted
+        Write-Host ''
+        $choice = Read-UiChoice 'Выбери сборку или действие'
+        if ($choice -eq '0') { return }
+        if ($choice -eq '1') {
+            & (Join-Path $PSScriptRoot 'actions\engines\update-engine-build.ps1') -ProjectRoot $ProjectRoot -All
+        } else {
+            $number = 0
+            if (-not [int]::TryParse($choice,[ref]$number) -or $number -lt 2 -or $number -gt ($installed.Count + 1)) { Write-UiStatus -State 'warn' -Text 'Выбери сборку или действие.'; [void](Read-UiChoice 'Нажми Enter'); continue }
+            Show-InstalledEngineBuild -VariantId $installed[$number - 2].variantId
+        }
+        if ($choice -eq '1') {
+            Write-Host ''
+            [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
+        }
     }
 }
 
@@ -362,14 +353,10 @@ function Show-EngineManager {
         }
         Write-Host ''
         $installed = @($registry.engineBuilds.installed)
+        $selectedBuild = @($installed | Where-Object { $_.variantId -ceq $registry.engineBuilds.selectedVariantId }) | Select-Object -First 1
         if ($installed.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Установленные сборки ещё не добавлены' }
-        else {
-            foreach ($build in $installed) {
-                $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
-                $state = if ($isSelected) { 'selected' } else { 'installed' }
-                Write-UiListItem -Index ([string]([Array]::IndexOf($installed,$build) + 1)) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state
-            }
-        }
+        elseif ($selectedBuild) { Write-UiStatus -State 'ok' -Text ("Активная сборка: {0} · {1}" -f $selectedBuild.displayName,$selectedBuild.stableTag) }
+        else { Write-UiStatus -State 'warn' -Text ("Установлено сборок: {0} · активная сборка не выбрана" -f $installed.Count) }
         Write-UiSection $UiContract.auxiliarySections.actions
         Write-UiMenuItem '1' $UiContract.actions.installOrUpdateEngine
         if ($installed.Count -gt 0) { Write-UiMenuItem '2' $UiContract.actions.manageInstalledEngines }
@@ -444,31 +431,32 @@ function Show-ModelManager {
         $models = @(Get-RegisteredModels)
         Clear-Host
         Write-UiSection $UiContract.screens.models.title
-        if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Моделей пока нет' }
-        else {
+        if ($models.Count -eq 0) {
+            Write-UiStatus -State 'info' -Text 'Моделей пока нет'
+            Write-Host ''
+        }
+        Write-UiMenuItem '1' $UiContract.actions.addModel
+        if ($models.Count -gt 0) {
             for ($i = 0; $i -lt $models.Count; $i++) {
                 $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
                 $state = if ($missingFiles -eq 0) { 'available' } else { 'missingFile' }
-                Write-UiListItem -Index ([string]($i + 1)) -Label $models[$i].displayName -State $state
-                Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $models[$i].apiAlias,$models[$i].port)
+                Write-UiListItem -Index ([string]($i + 2)) -Label $models[$i].displayName -State $state -Selectable
             }
         }
-        Write-Host ''
-        Write-UiMenuItem ([string]($models.Count + 1)) $UiContract.actions.addModel
         Write-UiMenuItem '0' $UiContract.actions.back -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери модель или действие'
         if (-not $choice -or $choice -eq '0') { return }
         $number = 0
         if (-not [int]::TryParse($choice,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Выбери номер из меню.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-        if ($number -eq ($models.Count + 1)) {
+        if ($number -eq 1) {
             & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot
             Write-Host ''
             [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
             continue
         }
-        if ($number -lt 1 -or $number -gt $models.Count) { Write-UiStatus -State 'warn' -Text 'Такого пункта нет.'; [void](Read-UiChoice 'Нажми Enter'); continue }
-        Show-ModelActions -ModelId $models[$number - 1].id
+        if ($number -lt 2 -or $number -gt ($models.Count + 1)) { Write-UiStatus -State 'warn' -Text 'Такого пункта нет.'; [void](Read-UiChoice 'Нажми Enter'); continue }
+        Show-ModelActions -ModelId $models[$number - 2].id
     }
 }
 
@@ -514,8 +502,8 @@ function Show-IntegrationManager {
 }
 
 function Update-ModelProfile {
-    param([string]$ModelId)
-    $model = if ($ModelId) { @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1 } else { Read-ModelSelection }
+    param([Parameter(Mandatory = $true)][string]$ModelId)
+    $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
     if (-not $model) { return }
     while ($true) {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
@@ -592,8 +580,8 @@ function Update-ModelProfile {
 }
 
 function Update-ModelServerSettings {
-    param([string]$ModelId)
-    $model = if ($ModelId) { @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1 } else { Read-ModelSelection }
+    param([Parameter(Mandatory = $true)][string]$ModelId)
+    $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
     if (-not $model) { return }
     while ($true) {
         $model = @((Get-RegisteredModels) | Where-Object { $_.id -ceq $model.id }) | Select-Object -First 1
@@ -673,25 +661,19 @@ $updateCheckJob = Start-PeriodicAppUpdateCheck -Root $ProjectRoot
 try {
     while ($true) {
         Show-Overview
-        Write-UiSection $UiContract.homeSections.models
-        Write-UiMenuItem '1' $UiContract.actions.addModel
-        Write-UiMenuItem '2' $UiContract.actions.startModel
-        Write-UiMenuItem '3' $UiContract.actions.modelsAndProfiles
-        Write-UiSection $UiContract.homeSections.system
-        Write-UiMenuItem '4' $UiContract.actions.manageEngineBuilds
-        Write-UiMenuItem '5' $UiContract.actions.manageIntegrations
-        Write-UiMenuItem '6' $UiContract.actions.manageAppUpdates
+        Write-UiMenuItem '1' $UiContract.actions.modelsAndProfiles
+        Write-UiMenuItem '2' $UiContract.actions.manageEngineBuilds
+        Write-UiMenuItem '3' $UiContract.actions.manageIntegrations
+        Write-UiMenuItem '4' $UiContract.actions.manageAppUpdates
         Write-UiMenuItem '0' $UiContract.actions.exit -Muted
         Write-Host ''
         $choice = Read-UiChoice 'Выбери действие'
         try {
             switch ($choice) {
-                '1' { & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot }
-                '2' { $model = Read-ModelSelection; if ($model) { & (Join-Path $PSScriptRoot 'actions\models\start-model.ps1') -ProjectRoot $ProjectRoot -ModelId $model.id } }
-                '3' { Show-ModelManager }
-                '4' { Show-EngineManager }
-                '5' { Show-IntegrationManager }
-                '6' { Show-AppUpdateManager }
+                '1' { Show-ModelManager }
+                '2' { Show-EngineManager }
+                '3' { Show-IntegrationManager }
+                '4' { Show-AppUpdateManager }
                 '0' { return }
                 default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
             }

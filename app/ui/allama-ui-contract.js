@@ -35,6 +35,19 @@ window.allamaUiContract = {
     "info": { "marker": "●", "tone": "accent" },
     "error": { "marker": "×", "tone": "error" }
   },
+  "homeStatusStates": {
+    "modelsEmpty": "warn",
+    "modelsReady": "ok",
+    "modelsUnavailable": "warn",
+    "modelsWaitingForEngine": "info",
+    "engineReady": "ok",
+    "engineUnavailable": "warn",
+    "connectorsUnconfigured": "info",
+    "connectorsDisabled": "off",
+    "connectorsPending": "warn",
+    "connectorsNeedsSync": "warn",
+    "connectorsReady": "ok"
+  },
   "listStates": {
     "available": { "label": "доступна", "tone": "muted" },
     "unavailable": { "label": "недоступна", "tone": "muted" },
@@ -43,23 +56,19 @@ window.allamaUiContract = {
     "missingFile": { "label": "файл не найден", "tone": "warning" }
   },
   "screens": {
-    "home": { "navigationLabel": "Главный экран" },
-    "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели и профили" },
-    "modelSelection": { "title": "МОДЕЛИ", "navigationLabel": "Выбор модели" },
-    "profile": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Профиль модели" },
-    "profileSettings": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Изменить профиль" },
-    "serverSettings": { "title": "ПАРАМЕТРЫ LLAMA-SERVER", "navigationLabel": "Настройки llama-server" },
-    "engine": { "title": "ДВИЖОК", "navigationLabel": "Движок" },
-    "engineVariants": { "title": "ДВИЖОК", "navigationLabel": "Выбор сборки" },
-    "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
-    "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
-    "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление" },
-    "serverConsole": { "title": "ЗАПУСК МОДЕЛИ", "navigationLabel": "Консоль модели" },
-    "downloadProgress": { "title": "ЗАГРУЗКА", "navigationLabel": "Прогресс скачивания" }
-  },
-  "homeSections": {
-    "models": "МОДЕЛИ",
-    "system": "СИСТЕМА"
+    "home": { "navigationLabel": "Главный экран", "parentScreen": null },
+    "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели", "parentScreen": "home" },
+    "profile": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Профиль модели", "parentScreen": "models" },
+    "profileSettings": { "title": "ПРОФИЛЬ МОДЕЛИ", "navigationLabel": "Изменить профиль", "parentScreen": "profile" },
+    "serverSettings": { "title": "ПАРАМЕТРЫ LLAMA-SERVER", "navigationLabel": "Настройки llama-server", "parentScreen": "profile" },
+    "engine": { "title": "ДВИЖОК", "navigationLabel": "Движок", "parentScreen": "home" },
+    "engineVariants": { "title": "ДВИЖОК", "navigationLabel": "Выбор сборки", "parentScreen": "engine" },
+    "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки", "parentScreen": "engine" },
+    "installedBuild": { "title": "СБОРКА", "navigationLabel": "Сборка", "parentScreen": "installed" },
+    "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции", "parentScreen": "home" },
+    "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление", "parentScreen": "home" },
+    "serverConsole": { "title": "ЗАПУСК МОДЕЛИ", "navigationLabel": "Консоль модели", "parentScreen": "profile" },
+    "downloadProgress": { "title": "ЗАГРУЗКА", "navigationLabel": "Прогресс скачивания", "parentScreens": ["engine", "updates"] }
   },
   "auxiliarySections": {
     "actions": "ДЕЙСТВИЯ"
@@ -74,7 +83,7 @@ window.allamaUiContract = {
   "actions": {
     "addModel": "Добавить модель",
     "startModel": "Запустить модель",
-    "modelsAndProfiles": "Модели и профили",
+    "modelsAndProfiles": "Модели",
     "manageEngineBuilds": "Движок",
     "manageIntegrations": "Интеграции",
     "manageAppUpdates": "Обновление",
@@ -105,9 +114,10 @@ window.allamaUiContract = {
     "removeProfile": "Удалить профиль",
     "installOrUpdateEngine": "Установить или обновить сборку",
     "manageInstalledEngines": "Управлять установленными сборками",
-    "updateInstalledEngines": "Обновить установленные сборки",
-    "selectActiveEngine": "Выбрать активную сборку",
-    "showEngineDevices": "Показать устройства выбранной сборки",
+    "updateInstalledEngines": "Обновить все установленные сборки",
+    "updateEngineBuild": "Обновить сборку",
+    "activateEngineBuild": "Сделать активной",
+    "showEngineDevices": "Показать устройства сборки",
     "syncConnectors": "Синхронизировать коннекторы",
     "repairOpenCodeProvider": "Восстановить интеграцию OpenCode"
   }
