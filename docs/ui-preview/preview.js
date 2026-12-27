@@ -55,7 +55,6 @@ function display(element, spans) {
     span.textContent = text;
     return span;
   }));
-  element.classList.toggle('prompt', element.textContent.endsWith(' '));
   element.scrollLeft = 0;
 }
 

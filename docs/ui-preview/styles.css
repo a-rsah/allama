@@ -8,6 +8,8 @@
   --hover: #24292f;
   --gutter: clamp(24px, 4vw, 72px);
   --header: 68px;
+  --control: 36px;
+  --terminal-padding: 32px;
   color-scheme: dark;
   color: var(--text);
   background: var(--bg);
@@ -44,10 +46,10 @@ svg {
   align-items: center;
   justify-content: center;
   color: var(--quiet);
-  border-radius: 7px;
-  height: 34px;
+  border-radius: 8px;
+  height: var(--control);
 }
-.icon { width: 34px; flex: none; }
+.icon { width: var(--control); flex: none; }
 .icon:hover:enabled, #compare-label:hover, .picker:hover { background-color: var(--hover); color: white; }
 .icon:disabled { opacity: .35; cursor: default; }
 header, .brand, .bar, .tools, .steps, .nav-title, .search, dl div { display: flex; align-items: center; }
@@ -59,16 +61,16 @@ aside {
   display: flex;
   flex-direction: column;
   flex: none;
-  width: clamp(288px, 22vw, 326px);
+  width: clamp(288px, 22vw, 324px);
   min-height: 0;
 }
-.brand { padding: 0 14px 0 22px; gap: 10px; }
+.brand { padding: 0 16px 0 24px; gap: 12px; }
 .logo {
   background: var(--accent);
   color: #0e2423;
-  width: 31px;
-  height: 31px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   stroke-width: 2.8;
 }
 h1 { font-size: 21px; font-weight: 650; letter-spacing: -.7px; }
@@ -83,16 +85,17 @@ h1 { font-size: 21px; font-weight: 650; letter-spacing: -.7px; }
 }
 .search {
   flex: none;
-  gap: 9px;
+  gap: 8px;
   border: 1px solid #303640;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #101216;
-  margin: 8px 16px 14px;
-  padding: 0 10px 0 12px;
+  margin: 8px 16px 12px;
+  padding: 0 12px;
+  height: 40px;
   color: #8993a2;
 }
 .search:focus-within, #compare-label:focus-within { outline: 1px solid var(--accent); }
-input { height: 39px; flex: 1; color: var(--text); }
+input { height: 100%; flex: 1; color: var(--text); }
 input:focus-visible { outline: none; }
 input::placeholder { color: #909aa9; }
 .search:has(input:not(:placeholder-shown)) kbd { display: none; }
@@ -104,7 +107,7 @@ kbd {
   font: 12px/1.4 Consolas, monospace;
   color: var(--quiet);
 }
-.nav-title { justify-content: space-between; padding: 0 16px 6px 24px; }
+.nav-title { justify-content: space-between; padding: 0 16px 4px 24px; }
 .nav-title h2 {
   color: var(--quiet);
   font-size: 11px;
@@ -118,21 +121,31 @@ kbd {
 #screens a {
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 37px;
+  gap: 12px;
+  min-height: 40px;
   border-radius: 8px;
-  padding: 7px 12px;
+  padding: 4px 12px;
   color: #d7dce5;
   font-weight: 500;
-  margin: 1px 0;
 }
 #screens a svg { color: var(--quiet); }
-#screens .branch { margin-top: 5px; }
-#screens .branch div { margin-left: 20px; padding-left: 10px; border-left: 1px solid #303640; }
+#screens .branch { margin-top: 4px; }
+#screens .branch div {
+  position: relative;
+  margin-left: 20px;
+  padding-left: 12px;
+}
+#screens .branch div::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: #333a44;
+}
 #screens .branch div div { margin-left: 12px; }
 #screens :where(.branch div) a { font-size: 13px; font-weight: 400; min-height: 32px; color: #b7c0ce; }
 #screens a[href]:hover { color: #fff; background-color: var(--hover); }
-#screens a[aria-disabled] { color: #77808e; cursor: default; }
+#screens a[aria-disabled] { color: #87919f; cursor: default; }
 #screens a[aria-current] { background: #1c3836; color: #80ebd7; font-weight: 600; }
 #screens a[aria-current] svg { color: inherit; }
 #screens a[aria-current]::after {
@@ -152,7 +165,6 @@ main {
   min-width: 0;
   overflow-y: auto;
   background:
-    radial-gradient(ellipse at 50% 0, #18232660, transparent 70%),
     radial-gradient(#ffffff09 .8px, transparent .9px) 0 0 / 19px 19px,
     var(--bg);
 }
@@ -163,13 +175,13 @@ header {
   gap: 16px;
   background: #121419;
   border-bottom: 1px solid var(--line);
-  padding: 0 26px;
+  padding: 0 24px;
 }
 #screen-path {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   color: var(--quiet);
   min-width: 0;
 }
@@ -178,8 +190,8 @@ header {
 #screen-path a[aria-current] { color: var(--text); font-weight: 600; }
 #screen-path svg { width: 14px; color: #6d7482; }
 .steps { margin-left: auto; flex: none; gap: 4px; }
-#count { font: 13px/1.5 Consolas, monospace; color: var(--quiet); margin-right: 9px; }
-.steps button { border: 1px solid #303640; color: #d9e0ea; width: 32px; height: 32px; }
+#count { font: 13px/1.5 Consolas, monospace; color: var(--quiet); margin-right: 8px; }
+.steps button { border: 1px solid #303640; color: #d9e0ea; }
 #previous svg { transform: rotate(180deg); }
 
 .workspace {
@@ -187,7 +199,7 @@ header {
   margin: auto;
   padding: clamp(32px, 6vh, 68px) var(--gutter);
   display: grid;
-  gap: 22px;
+  gap: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .console {
@@ -195,29 +207,30 @@ header {
   overflow: hidden;
   border-radius: 16px;
   border: 1px solid #343a44;
-  box-shadow: 0 18px 60px #0003, 0 3px 10px #0002;
+  box-shadow: 0 4px 12px #0003;
   background: #090b0f;
 }
 .bar {
-  min-height: 57px;
-  padding: 10px 15px 10px 18px;
+  min-height: 56px;
+  padding: 8px 16px;
   justify-content: space-between;
   background: linear-gradient(#1e2229, #1a1e24);
   border-bottom: 1px solid var(--line);
   box-shadow: inset 0 1px #ffffff08;
 }
-.picker, #compare-label { position: relative; gap: 9px; }
-.picker { padding: 0 9px; color: var(--text); min-width: 0; }
+.picker, #compare-label { position: relative; gap: 8px; }
+.picker { color: var(--text); min-width: 0; }
 .picker select {
   appearance: none;
   field-sizing: content;
   font-weight: 600;
   height: 100%;
-  padding: 0 30px 0 25px;
-  margin: 0 -30px 0 -25px;
+  padding: 0 36px 0 32px;
+  border-radius: inherit;
   text-overflow: ellipsis;
 }
-.picker svg { width: 15px; color: var(--quiet); transform: rotate(90deg); pointer-events: none; }
+.picker svg { position: absolute; right: 8px; width: 16px; color: var(--quiet); transform: rotate(90deg); pointer-events: none; }
+.dot { position: absolute; left: 12px; }
 .dot, #second-label::before {
   content: "";
   width: 8px;
@@ -228,30 +241,22 @@ header {
   border-radius: 50%;
   pointer-events: none;
 }
-#second-label { display: flex; gap: 10px; align-items: center; padding-left: 9px; font-weight: 600; }
+#second-label { display: flex; gap: 12px; align-items: center; padding-left: 12px; font-weight: 600; }
 #second-label::before { background: #b4a1f8; box-shadow: 0 0 0 4px #b4a1f814; }
-.tools { flex: none; gap: 6px; }
-#compare-label { padding: 0 11px; gap: 8px; color: #c3cbd6; font-size: 13px; }
+.tools { flex: none; gap: 4px; }
+#compare-label { padding: 0 12px; color: #c3cbd6; font-size: 13px; }
 #compare-label:has(option:checked:not([value=""])) { color: var(--accent); }
 #compare { opacity: 0; position: absolute; inset: 0; width: 100%; }
 option { background: var(--panel); color: var(--text); }
 pre {
   overflow: auto;
   white-space: pre;
-  padding: clamp(26px, 4vh, 44px) clamp(10px, 1.5vw, 22px);
+  /* The PowerShell output already includes two leading spaces. */
+  padding: var(--terminal-padding) calc(var(--terminal-padding) - 2ch);
   font: clamp(15px, 1.22vw, 18px)/1.62 Consolas, "Cascadia Mono", monospace;
   font-variant-ligatures: none;
 }
-.workspace:has(#second[hidden]) #terminal { min-height: clamp(400px, 56vh, 680px); }
-pre.prompt::after {
-  content: "";
-  display: inline-block;
-  vertical-align: -.15em;
-  width: .56em;
-  height: 1.1em;
-  background: var(--accent);
-  opacity: .8;
-}
+.workspace:has(#second[hidden]) #terminal { min-height: calc(14lh + 2 * var(--terminal-padding)); }
 #notice:not(:empty) {
   position: fixed;
   bottom: 24px;
@@ -260,12 +265,12 @@ pre.prompt::after {
   background: #232831;
   border: 1px solid #353b45;
   border-radius: 9px;
-  padding: 9px 16px;
+  padding: 8px 16px;
   box-shadow: 0 6px 20px #0004;
 }
 dialog {
   width: min(430px, 92vw);
-  padding: 26px;
+  padding: 24px;
   border-radius: 16px;
   background: var(--panel);
   border: 1px solid #383f4a;
@@ -276,13 +281,12 @@ dialog form { float: right; }
 dialog h2 { font-size: 19px; }
 dialog p { color: #c3cad4; line-height: 1.55; }
 dl { border-top: 1px solid var(--line); padding-top: 8px; }
-dl div { justify-content: space-between; padding: 6px 0; }
+dl div { justify-content: space-between; padding: 8px 0; }
 
 @media (min-width: 921px) and (max-height: 825px) {
   :root { --header: 60px; }
   .search { margin-block: 4px 8px; }
-  #screens .branch { margin-top: 2px; }
-  #screens a { min-height: 33px; padding-block: 5px; }
+  #screens a { min-height: 32px; }
   #screens :where(.branch div) a { min-height: 28px; }
   #screens { padding-bottom: 12px; }
 }
@@ -291,12 +295,12 @@ dl div { justify-content: space-between; padding: 6px 0; }
   .workspace:has(#second:not([hidden])) pre { font-size: clamp(14px, 1.06cqw, 17px); padding-inline: 8px; }
 }
 @media (max-width: 1050px) {
-  :root { --gutter: 22px; }
+  :root { --gutter: 24px; --terminal-padding: 24px; }
   header { gap: 8px; padding: 0 16px; }
   #screen-path { font-size: 13px; }
 }
 @media (max-width: 920px) {
-  :root { --header: 58px; --gutter: 16px; }
+  :root { --header: 60px; --gutter: 16px; --control: 40px; }
   aside { position: fixed; inset: 0 auto 0 0; width: min(340px, 93vw); z-index: 3; }
   #shade { position: fixed; inset: 0; z-index: 2; }
   #close-sidebar { display: inline-flex; }
@@ -304,16 +308,20 @@ dl div { justify-content: space-between; padding: 6px 0; }
   #screen-path a { white-space: nowrap; }
   #screen-path a:not([aria-current]), #screen-path svg, #screen-path::before { display: none; }
   #screen-path a[aria-current] { overflow: hidden; text-overflow: ellipsis; }
-  .workspace { padding-block: 22px; }
+  .workspace { padding-block: 24px; }
   .workspace:has(#second[hidden]) #terminal { min-height: 0; }
-  pre { font-size: 14px; padding: 22px 4px; }
+  pre { font-size: 14px; padding: 24px 4px; }
 }
 @media (max-width: 540px) {
-  header { padding: 0 10px; }
-  :root { --gutter: 10px; }
-  .bar { padding: 7px; min-height: 48px; }
+  header { padding: 0 8px; }
+  :root { --gutter: 12px; }
+  .bar { padding: 4px 8px; min-height: 48px; }
   #compare-label span, #count, .search kbd { display: none; }
-  #compare-label { padding: 0 8px; }
+  #compare-label { width: var(--control); padding: 0; }
   .console { border-radius: 12px; }
   pre { font-size: 13px; }
+}
+@media (max-width: 359px) {
+  .dot { display: none; }
+  .picker select { padding-inline: 8px 28px; }
 }
