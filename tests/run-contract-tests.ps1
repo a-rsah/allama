@@ -108,7 +108,12 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.3.2' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.4.0' 'Application version comes from the shared UI contract'
+    # Nested imports must leave the action script's UI commands available.
+    foreach ($moduleName in 'allama-download','allama-engine-catalog','allama-server-console') {
+        Import-Module (Join-Path $portableRoot "app\lib\$moduleName.psm1") -Force
+        Assert-Equal (Get-AllamaUiContract -ProjectRoot $portableRoot).version $uiContract.version "UI contract remains available after importing $moduleName"
+    }
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.screens.installedBuild.parentScreen 'installed' 'Installed build actions are nested below the installed build list'
     Assert-Equal $uiContract.actions.updateEngineBuild 'Обновить сборку' 'Shared UI contract defines per-build update action'
@@ -204,12 +209,14 @@ try {
     $mockRegistry.preferences.updateAvailableVersion = $null
     $mockRegistry.preferences.updateReleaseUrl = $null
     Write-AllamaRegistry -Paths $paths -Registry $mockRegistry
+    $appVersion = [version]$uiContract.version
+    $mockReleaseTag = 'v{0}.{1}.{2}' -f $appVersion.Major, $appVersion.Minor, ($appVersion.Build + 1)
     $global:updateCheckMockCalls = 0
     function global:Invoke-RestMethod {
         [CmdletBinding()]
         param([string]$Uri,[string]$Method,[hashtable]$Headers,[int]$TimeoutSec)
         $global:updateCheckMockCalls++
-        return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = 'v1.4.0'; html_url = 'https://github.com/a-rsah/allama/releases/tag/v1.4.0' }
+        return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = $mockReleaseTag; html_url = "https://github.com/a-rsah/allama/releases/tag/$mockReleaseTag" }
     }
     try {
         $recentCheck = & (Join-Path $portableRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $portableRoot

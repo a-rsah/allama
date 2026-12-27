@@ -1,4 +1,4 @@
-﻿Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1') -Force
+﻿Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1')
 
 function New-AllamaServerConsoleState {
     return [pscustomobject]@{

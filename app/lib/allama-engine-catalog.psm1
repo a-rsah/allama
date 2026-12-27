@@ -1,7 +1,7 @@
 ﻿Set-StrictMode -Version Latest
 
-Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'allama-download.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1')
+Import-Module (Join-Path $PSScriptRoot 'allama-download.psm1')
 $script:UiContract = Get-AllamaUiContract -ProjectRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')))
 
 function Get-GitHubRelease {

@@ -1,4 +1,4 @@
-﻿Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1') -Force
+﻿Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1')
 $script:AllamaUiContract = Get-AllamaUiContract -ProjectRoot (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 function Format-AllamaByteCount {
