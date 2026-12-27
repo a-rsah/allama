@@ -53,6 +53,7 @@ try {
     Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
     Assert-True ($entries -contains 'app/lib/allama-ui.psm1') 'UI contract reader is packaged'
+    Assert-True ($entries -contains 'app/lib/allama-process-output.psm1') 'Server output reader is packaged'
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
     Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
@@ -100,7 +101,7 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.1.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.2.0' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
@@ -160,6 +161,60 @@ try {
     Assert-True ($nativeEcho.Output -contains 'contract') 'Native executable helper captures stdout'
     $nativeFailure = Invoke-AllamaExecutable -FilePath $env:ComSpec -Arguments @('/c','exit 7')
     Assert-Equal $nativeFailure.ExitCode 7 'Native executable helper preserves a failure exit code'
+
+    Import-Module (Join-Path $portableRoot 'app\lib\allama-process-output.psm1') -Force
+    $outputFixturePath = Join-Path $testRoot 'server-output-fixture.ps1'
+    $outputFixture = @(
+        'for ($index = 0; $index -lt 500; $index++) {',
+        '    [Console]::Out.WriteLine("I srv stdout-fixture-$index")',
+        '    [Console]::Error.WriteLine("W srv stderr-fixture-$index")',
+        '}',
+        '[Console]::Out.WriteLine("I srv fixture-info")',
+        '[Console]::Error.WriteLine("W srv fixture-warning")',
+        '[Console]::Error.WriteLine("E srv fixture-error")',
+        '[Console]::Out.Flush()',
+        '[Console]::Error.Flush()'
+    ) -join "`n"
+    [IO.File]::WriteAllText($outputFixturePath,$outputFixture,[Text.UTF8Encoding]::new($true))
+    $hostExecutable = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $outputStartInfo = New-Object Diagnostics.ProcessStartInfo
+    $outputStartInfo.FileName = $hostExecutable
+    $outputStartInfo.Arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $outputFixturePath + '"'
+    $outputStartInfo.UseShellExecute = $false
+    $outputStartInfo.CreateNoWindow = $true
+    $outputStartInfo.RedirectStandardOutput = $true
+    $outputStartInfo.RedirectStandardError = $true
+    $outputProcess = New-Object Diagnostics.Process
+    $outputProcess.StartInfo = $outputStartInfo
+    $outputRecords = New-Object 'System.Collections.Generic.List[object]'
+    try {
+        Assert-True $outputProcess.Start() 'Synthetic engine output process starts'
+        $outputStreams = New-AllamaProcessOutputStreams -Process $outputProcess
+        $outputDeadline = [DateTime]::UtcNow.AddSeconds(30)
+        while (-not $outputProcess.HasExited -or @($outputStreams | Where-Object { -not $_.Eof }).Count -gt 0) {
+            foreach ($record in @(Read-AllamaProcessOutput -Streams $outputStreams)) { $outputRecords.Add($record) }
+            if ([DateTime]::UtcNow -gt $outputDeadline) { throw 'Synthetic engine output process timed out while both pipes were being read.' }
+            if (-not $outputProcess.HasExited -or @($outputStreams | Where-Object { -not $_.Eof }).Count -gt 0) { Start-Sleep -Milliseconds 1 }
+        }
+        Assert-Equal $outputProcess.ExitCode 0 'Synthetic engine output process exits successfully'
+    } finally {
+        if ($outputProcess -and -not $outputProcess.HasExited) { $outputProcess.Kill(); $outputProcess.WaitForExit() }
+        if ($outputProcess) { $outputProcess.Dispose() }
+    }
+    Assert-Equal $outputRecords.Count 1003 'Output reader drains both streams without dropping lines or blocking on full pipes'
+    Assert-Equal @($outputRecords | Where-Object { $_.Stream -ceq 'stdout' }).Count 501 'Output reader captures stdout lines'
+    Assert-Equal @($outputRecords | Where-Object { $_.Stream -ceq 'stderr' }).Count 502 'Output reader captures stderr lines'
+    $infoRecord = @($outputRecords | Where-Object { $_.Text -ceq 'I srv fixture-info' })[0]
+    $warningRecord = @($outputRecords | Where-Object { $_.Text -ceq 'W srv fixture-warning' })[0]
+    $errorRecord = @($outputRecords | Where-Object { $_.Text -ceq 'E srv fixture-error' })[0]
+    Assert-Equal $infoRecord.Marker '[i]' 'Info output receives the Allama info marker'
+    Assert-Equal $infoRecord.Tone 'text' 'Info output receives the Allama text tone'
+    Assert-Equal $warningRecord.Marker '[!]' 'Warning output receives the Allama warning marker'
+    Assert-Equal $warningRecord.Tone 'warning' 'Warning output receives the Allama warning tone'
+    Assert-Equal $errorRecord.Marker '[x]' 'Error output receives the Allama error marker'
+    Assert-Equal $errorRecord.Tone 'error' 'Error output receives the Allama error tone'
+    Assert-Equal $errorRecord.Stream 'stderr' 'Output records preserve their source stream'
+
     Assert-Throws { Assert-AllamaRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
     $previousSchema = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)
     $previousSchema.schemaVersion = 1
@@ -397,7 +452,7 @@ try {
     $afterRejectedRegistration = Read-AllamaRegistry -Paths $paths
     Assert-Equal (@($afterRejectedRegistration.models).Count) $registeredCount 'Rejected model does not alter the registry'
 
-    Write-Host 'PASS: syntax, JSON, schema rejection, GGUF/model actions, connector ownership/backups, safe app-update archive and apply, flat ZIP, and checksum.' -ForegroundColor Green
+    Write-Host 'PASS: syntax, JSON, process stdout/stderr capture and formatting, schema rejection, GGUF/model actions, connector ownership/backups, safe app-update archive and apply, flat ZIP, and checksum.' -ForegroundColor Green
 } finally {
     $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
     $systemTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())

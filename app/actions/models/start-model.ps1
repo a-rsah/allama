@@ -5,6 +5,9 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-process-output.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
@@ -42,25 +45,53 @@ Write-Host ("  GPU layers: {0} · fit {1} · KV offload {2}" -f $ServerOptions.g
 $ArgumentLine = ($Arguments | ForEach-Object {
     if ($_ -match '[\s"]') { '"' + $_.Replace('"','\"') + '"' } else { $_ }
 }) -join ' '
-$ServerProcess = Start-Process -FilePath $Server -ArgumentList $ArgumentLine -NoNewWindow -PassThru
+$StartInfo = New-Object Diagnostics.ProcessStartInfo
+$StartInfo.FileName = $Server
+$StartInfo.Arguments = $ArgumentLine
+$StartInfo.WorkingDirectory = Split-Path -Parent $Server
+$StartInfo.UseShellExecute = $false
+$StartInfo.CreateNoWindow = $false
+$StartInfo.RedirectStandardOutput = $true
+$StartInfo.RedirectStandardError = $true
+$ServerProcess = New-Object Diagnostics.Process
+$ServerProcess.StartInfo = $StartInfo
 try {
+    if (-not $ServerProcess.Start()) { throw 'Не удалось запустить llama-server.' }
+    $streams = New-AllamaProcessOutputStreams -Process $ServerProcess
     $Properties = $null
+    $serverReady = $false
     for ($Attempt = 0; $Attempt -lt 120; $Attempt++) {
         if ($ServerProcess.HasExited) { throw "llama-server завершился при запуске с кодом $($ServerProcess.ExitCode)." }
-        try {
-            $Properties = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/props" -TimeoutSec 2
-            if ($Properties.default_generation_settings.n_ctx -gt 0) { break }
-        } catch { Start-Sleep -Seconds 1 }
+        $deadline = [DateTime]::UtcNow.AddSeconds(1)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
+                $tone = [string]$UiContract.tones.PSObject.Properties[$record.Tone].Value.terminal
+                Write-Host ('  ' + $record.Marker + ' ' + $record.Text) -ForegroundColor $tone
+            }
+            try {
+                $Properties = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/props" -TimeoutSec 1
+                if ($Properties.default_generation_settings.n_ctx -gt 0) { $serverReady = $true; break }
+            } catch { Start-Sleep -Milliseconds 150 }
+            if ($serverReady) { break }
+        }
+        if ($serverReady) { break }
     }
-    if (-not $Properties -or $Properties.default_generation_settings.n_ctx -le 0) { throw 'llama-server не сообщил подобранный контекст через /props.' }
+    if (-not $serverReady) { throw 'llama-server не сообщил подобранный контекст через /props.' }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
     Write-Host "  [ok] Сервер готов. Контекст: $ActualContext токенов." -ForegroundColor Green
     & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
-    $ServerProcess.WaitForExit()
+    while (-not $ServerProcess.HasExited -or @($streams | Where-Object { -not $_.Eof }).Count -gt 0) {
+        foreach ($record in @(Read-AllamaProcessOutput -Streams $streams)) {
+            $tone = [string]$UiContract.tones.PSObject.Properties[$record.Tone].Value.terminal
+            Write-Host ('  ' + $record.Marker + ' ' + $record.Text) -ForegroundColor $tone
+        }
+        if (-not $ServerProcess.HasExited -or @($streams | Where-Object { -not $_.Eof }).Count -gt 0) { Start-Sleep -Milliseconds 30 }
+    }
     exit $ServerProcess.ExitCode
 } finally {
     if ($ServerProcess -and -not $ServerProcess.HasExited) {
         Stop-Process -Id $ServerProcess.Id -Force -ErrorAction SilentlyContinue
         $ServerProcess.WaitForExit()
     }
+    if ($ServerProcess) { $ServerProcess.Dispose() }
 }
