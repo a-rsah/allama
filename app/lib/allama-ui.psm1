@@ -57,11 +57,11 @@ function Write-AllamaUiListItem {
     param([Parameter(Mandatory = $true)][object]$Contract,[Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State)
     $stateProperty = $Contract.listStates.PSObject.Properties[$State]
     if (-not $stateProperty) { throw "UI list state '$State' is missing from the shared contract." }
-    $state = $stateProperty.Value
+    $stateDefinition = $stateProperty.Value
     Write-Host (Get-AllamaUiIndent -Contract $Contract) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'accent')
     Write-Host ("[{0}] " -f $Index) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'action')
     Write-Host (Format-AllamaUiText -Text $Label) -NoNewline -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone 'active')
-    Write-Host ("  [{0}]" -f (Format-AllamaUiText -Text ([string]$state.label))) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone ([string]$state.tone))
+    Write-Host ("  [{0}]" -f (Format-AllamaUiText -Text ([string]$stateDefinition.label))) -ForegroundColor (Get-AllamaUiToneColor -Contract $Contract -Tone ([string]$stateDefinition.tone))
 }
 
 function Write-AllamaUiBrandHeader {
