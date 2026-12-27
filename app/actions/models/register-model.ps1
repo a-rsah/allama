@@ -9,6 +9,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 if (-not $SourcePath) {
     try {
@@ -82,7 +84,7 @@ while (@($Registry.models | Where-Object { $_.id -ceq $modelId -and [string]$_.p
 }
 if ($existing -and -not $ReplaceExisting) {
     Write-Host ''
-    Write-Host "  [!] Модель '$($existing.displayName)' уже зарегистрирована." -ForegroundColor Yellow
+    Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text "Модель '$($existing.displayName)' уже зарегистрирована."
     Write-Host '      Повторная регистрация обновит её профиль.' -ForegroundColor Gray
     Write-Host '  > ' -NoNewline -ForegroundColor Cyan
     $answer = Read-Host 'Обновить профиль? Y (Enter — отмена)'
@@ -111,5 +113,5 @@ $Registry.models = @($Registry.models | Where-Object { $_.id -cne $modelId -and 
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
-Write-Host "  [ok] Модель зарегистрирована: $($entry.displayName)" -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Модель зарегистрирована: $($entry.displayName)"
 Write-Host "  GGUF оставлен по исходному пути: $($entry.primaryPath)" -ForegroundColor Gray

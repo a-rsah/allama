@@ -6,6 +6,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
@@ -90,7 +92,7 @@ if ($configExisted) {
         $configNeedsRecovery = $true
         $Config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'opencode.json') -Encoding UTF8 -Raw | ConvertFrom-Json -ErrorAction Stop
         Write-Host ''
-        Write-Host '  [!] Конфиг OpenCode пустой или имеет неверный формат.' -ForegroundColor Yellow
+        Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Конфиг OpenCode пустой или имеет неверный формат.'
         Write-Host '      Перед синхронизацией исходный файл будет сохранён, а структура восстановлена.' -ForegroundColor Gray
     }
 } else { $Config = [pscustomobject]@{} }
@@ -152,4 +154,4 @@ if ($changed) {
 }
 $ConnectorState.managedModelIds = @($CurrentModels | ForEach-Object { [string]$_.id })
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
-Write-Host "  [ok] OpenCode синхронизирован: $($CurrentModels.Count) моделей." -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "OpenCode синхронизирован: $($CurrentModels.Count) моделей."

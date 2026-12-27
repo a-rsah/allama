@@ -8,6 +8,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $ConnectorState = $Registry.connectors.PSObject.Properties['opencode'].Value
@@ -34,4 +36,4 @@ if ($previousJson -cne $candidateJson) {
     Copy-Item -LiteralPath $ConfigPath -Destination $backupPath
     Write-AllamaJsonAtomic -Path $ConfigPath -Value $Config
 }
-Write-Host "  [ok] OpenCode: контекст $ContextSize, вывод $OutputLimit для $ModelId." -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "OpenCode: контекст $ContextSize, вывод $OutputLimit для $ModelId."

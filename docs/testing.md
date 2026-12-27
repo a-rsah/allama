@@ -1,6 +1,6 @@
 # Проверка приложения
 
-Контрактная проверка находится в `tests/run-contract-tests.ps1` и рассчитана на Windows PowerShell 5.1 и PowerShell 7. Она запускает синтетический дочерний PowerShell-процесс с большим объёмом stdout/stderr и проверяет полное чтение обоих потоков, разбор warning/error и группировку tokenizer warnings. Отдельные fixtures проверяют `/slots`, фазу prompt, прирост generated tokens, скорость, итоговую сводку, свежую проверку при запуске и фоновый интервал 10 минут. Запуск из корня:
+Контрактная проверка находится в `tests/run-contract-tests.ps1` и рассчитана на Windows PowerShell 5.1 и PowerShell 7. Она запускает синтетический дочерний PowerShell-процесс с большим объёмом stdout/stderr и проверяет полное чтение обоих потоков, разбор warning/error, преобразование security warning, общие символы статусов и группировку tokenizer warnings. Отдельные fixtures проверяют `/slots`, фазу prompt, прирост generated tokens, скорость, итоговую сводку, свежую проверку при запуске и фоновый интервал 10 минут. Предпросмотр содержит отдельный экран консоли модели, использующий те же маркеры. Запуск из корня:
 
 ```powershell
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\tests\run-contract-tests.ps1

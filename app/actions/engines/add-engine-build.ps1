@@ -5,7 +5,9 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-engine-catalog.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $Variant = @($Registry.engineCatalog.variants | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
@@ -48,7 +50,7 @@ try {
 
     $oldBuild = @($Registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
     if ($oldBuild -and $oldBuild.stableTag -ceq $Variant.stableTag -and $oldBuild.buildTag -ceq $Variant.buildTag) {
-        Write-Host "  [ok] Сборка уже актуальна: $($Variant.stableTag)." -ForegroundColor Green
+        Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Сборка уже актуальна: $($Variant.stableTag)."
         return
     }
     if (Test-Path -LiteralPath $destination) {
@@ -79,7 +81,7 @@ try {
         throw
     }
     if ($backupPath) {
-        Write-Host "  [i] Предыдущая сборка сохранена: $backupPath" -ForegroundColor DarkGray
+        Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text "Предыдущая сборка сохранена: $backupPath"
         $engineBackupRoot = [IO.Path]::GetFullPath((Join-Path $Paths.Backups 'engines')).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
         $oldBackups = @(Get-ChildItem -LiteralPath (Split-Path -Parent $backupPath) -Directory -Filter "$VariantId-*" | Where-Object { $_.FullName -ine $backupPath })
         foreach ($oldBackup in $oldBackups) {
@@ -88,7 +90,7 @@ try {
             Remove-Item -LiteralPath $resolvedBackup -Recurse -Force
         }
     }
-    Write-Host "  [ok] Установлена сборка: $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))." -ForegroundColor Green
+    Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Установлена сборка: $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))."
 } finally {
     if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }
 }

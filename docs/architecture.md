@@ -10,7 +10,7 @@
 - `app/actions/models/`, `app/actions/engines/` и `app/actions/connectors/` разделяют операции по моделям, сборкам движка и интеграциям.
 - `app/lib/allama-state.psm1` определяет пути, начальный реестр, проверку схемы и атомарную запись.
 - `app/lib/allama-process-output.psm1` асинхронно читает stdout/stderr дочерних процессов без блокировки pipe.
-- `app/lib/allama-server-console.psm1` классифицирует сообщения `llama-server`, группирует tokenizer warnings, читает slot snapshots и рисует компактный статус запуска/генерации.
+- `app/lib/allama-server-console.psm1` классифицирует сообщения `llama-server`, группирует tokenizer warnings, локализует известное security warning, читает slot snapshots и рисует статусы через общий UI-контракт.
 - `app/lib/allama-engine-catalog.psm1` читает stable release, связанный build tag, варианты assets и проверяет загружаемые архивы.
 - `connectors/<id>/connector.json` описывает адаптер; `sync-connectors.ps1` вызывает его операции.
 - `app/actions/updates/check-app-updates.ps1` проверяет последний стабильный GitHub Release Allama и сохраняет результат проверки в `preferences` реестра.
@@ -34,7 +34,7 @@
 
 Общий `Get-GGUFSegmentSet` проверяет заголовки GGUF и набор частей split-модели при регистрации и повторной привязке. `register-model.ps1` строит профиль и сохраняет абсолютные пути, `update-model.ps1` меняет профиль или путь, `remove-model.ps1` снимает регистрацию без удаления исходных файлов. Все три сначала сохраняют реестр, затем запускают sync coordinator.
 
-`start-model.ps1` проверяет файлы, выбранный вариант и порт, запускает `llama-server.exe` с verbosity 2, ждёт `/props` и передаёт актуальный context включённым коннекторам. Оба потока читаются асинхронно. Отдельный console-модуль группирует предупреждения токенизатора, сохраняет остальные warning/error, а прогресс и завершение запросов получает из `/slots`; шумные `slot` и `print_timing` строки не выводятся. Готовность определяется через `/props`; ошибка прогресса `/slots` не останавливает сервер. Остановка действия завершает сервер. Текущий коннектор OpenCode получает provider `local` с именем `Local`; селектор показывает модели как `Local / <displayName>`.
+`start-model.ps1` проверяет файлы, выбранный вариант и порт, запускает `llama-server.exe` с verbosity 2, ждёт `/props` и передаёт актуальный context включённым коннекторам. Оба потока читаются асинхронно. Отдельный console-модуль группирует предупреждения токенизатора, локализует известное security warning, сохраняет остальные warning/error, а прогресс и завершение запросов получает из `/slots`; шумные `slot` и `print_timing` строки не выводятся. Маркеры и цвета берутся из `allama-ui-contract.js`. Готовность определяется через `/props`; ошибка прогресса `/slots` не останавливает сервер. Остановка действия завершает сервер. Текущий коннектор OpenCode получает provider `local` с именем `Local`; селектор показывает модели как `Local / <displayName>`.
 
 ## Portable и релиз
 

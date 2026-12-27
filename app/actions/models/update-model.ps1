@@ -11,6 +11,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
@@ -46,4 +48,4 @@ if ($PSBoundParameters.ContainsKey('Port')) {
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
-Write-Host "  [ok] Профиль обновлён: $($Model.displayName)." -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Профиль обновлён: $($Model.displayName)."

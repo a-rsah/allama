@@ -69,13 +69,15 @@ function Add-AllamaServerLogRecord {
     }
     if ($event.Kind -eq 'info' -or $event.Kind -eq 'diagnostic') { return @() }
     if ($event.Kind -eq 'raw') {
-        return @([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = $event.Message })
+        return @([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = $event.Message })
     }
 
-    $tone = if ($event.Kind -eq 'error') { 'error' } else { 'warning' }
-    $marker = if ($event.Kind -eq 'error') { '[x]' } else { '[!]' }
+    if ($event.Kind -eq 'warning' -and $event.Message -match '(?i)no API key is set.*CORS allows all origins') {
+        return @([pscustomobject]@{ Kind = 'line'; Status = 'warn'; Text = 'API-ключ не задан · CORS открыт для всех источников' })
+    }
+    $status = if ($event.Kind -eq 'error') { 'error' } else { 'warn' }
     $prefix = if ($event.Component) { "$($event.Component): " } else { '' }
-    return @([pscustomobject]@{ Kind = 'line'; Marker = $marker; Tone = $tone; Text = ($prefix + $event.Message) })
+    return @([pscustomobject]@{ Kind = 'line'; Status = $status; Text = ($prefix + $event.Message) })
 }
 
 function Complete-AllamaServerTokenizerWarnings {
@@ -92,8 +94,8 @@ function Complete-AllamaServerTokenizerWarnings {
     if ($eogTokens.Count -gt 0) { $details += ('удалены из EOG: ' + ($eogTokens -join ', ')) }
 
     $result = New-Object 'System.Collections.Generic.List[object]'
-    $result.Add([pscustomobject]@{ Kind = 'line'; Marker = '[!]'; Tone = 'warning'; Text = ('Токенизатор модели: {0} замечаний' -f $warnings.Count) })
-    if ($details.Count -gt 0) { $result.Add([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = ($details -join ' · ') }) }
+    $result.Add([pscustomobject]@{ Kind = 'line'; Status = 'warn'; Text = ('Токенизатор модели: {0} замечаний' -f $warnings.Count) })
+    if ($details.Count -gt 0) { $result.Add([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = ($details -join ' · ') }) }
     return $result.ToArray()
 }
 
@@ -143,13 +145,13 @@ function Update-AllamaServerConsoleSlots {
                 $finalTokens = if ($snapshot.HasTask -and $snapshot.TaskId -ceq $previous.TaskId) { $snapshot.GeneratedTokens } else { $previous.GeneratedTokens }
                 $promptTokens = if ($snapshot.PromptTokens -gt 0) { $snapshot.PromptTokens } else { $previous.PromptTokens }
                 $suffix = if ($previous.Rate -gt 0) { ' · ~{0} ток/с' -f ([Math]::Round($previous.Rate,1)) } else { '' }
-                $completed.Add([pscustomobject]@{ Kind = 'line'; Marker = '[ok]'; Tone = 'success'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.{3}' -f $previous.TaskId,$promptTokens,$finalTokens,$suffix) })
+                $completed.Add([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.{3}' -f $previous.TaskId,$promptTokens,$finalTokens,$suffix) })
             }
             continue
         }
 
         if ($previous -and $snapshot.HasTask -and $snapshot.TaskId -cne $previous.TaskId) {
-            $completed.Add([pscustomobject]@{ Kind = 'line'; Marker = '[ok]'; Tone = 'success'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.' -f $previous.TaskId,$previous.PromptTokens,$previous.GeneratedTokens) })
+            $completed.Add([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.' -f $previous.TaskId,$previous.PromptTokens,$previous.GeneratedTokens) })
             $previous = $null
         }
         $rate = 0.0
@@ -178,7 +180,7 @@ function Update-AllamaServerConsoleSlots {
     if ($progressParts.Count -gt 0) {
         $progressText = $progressParts -join '  |  '
         if ($progressText -cne $State.LastProgressText -and ($Now - $State.LastProgressAt).TotalMilliseconds -ge 400) {
-            $events.Add([pscustomobject]@{ Kind = 'progress'; Marker = '[i]'; Tone = 'text'; Text = $progressText })
+            $events.Add([pscustomobject]@{ Kind = 'progress'; Status = 'info'; Text = $progressText })
             $State.LastProgressText = $progressText
             $State.LastProgressAt = $Now
         }
@@ -190,9 +192,14 @@ function Write-AllamaServerConsoleEvent {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)]$State,[Parameter(Mandatory = $true)]$Contract,[Parameter(Mandatory = $true)]$Event)
 
-    $toneProperty = $Contract.tones.PSObject.Properties[[string]$Event.Tone]
-    $tone = if ($toneProperty) { [string]$toneProperty.Value.terminal } else { [string]$Contract.tones.text.terminal }
-    $line = (' ' * [int]$Contract.layout.indent) + [string]$Event.Marker + ' ' + [string]$Event.Text
+    $statusName = if ($Event.PSObject.Properties['Status']) { [string]$Event.Status } else { 'info' }
+    $statusProperty = $Contract.statuses.PSObject.Properties[$statusName]
+    if (-not $statusProperty) { throw "Server console event references unknown UI status '$statusName'." }
+    $toneProperty = $Contract.tones.PSObject.Properties[[string]$statusProperty.Value.tone]
+    if (-not $toneProperty) { throw "UI status '$statusName' references an unknown tone." }
+    $marker = [string]$statusProperty.Value.marker
+    $tone = [string]$toneProperty.Value.terminal
+    $line = (' ' * [int]$Contract.layout.indent) + $marker + ' ' + [string]$Event.Text
     if ($Event.Kind -eq 'progress') {
         $padding = [Math]::Max(0,[int]$State.ProgressLineLength - $line.Length)
         Write-Host -NoNewline ("`r" + $line + (' ' * $padding)) -ForegroundColor $tone

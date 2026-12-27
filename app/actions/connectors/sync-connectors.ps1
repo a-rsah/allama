@@ -9,6 +9,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $connectorRoot = Join-Path $ProjectRoot 'connectors'
@@ -60,7 +62,7 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
         $freshStateProperty.Value.lastError = $_.Exception.Message
         Write-AllamaRegistry -Paths $Paths -Registry $fresh
         Write-Host ''
-        Write-Host "  [!] $($manifest.displayName): синхронизация не выполнена." -ForegroundColor Yellow
+        Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text "$($manifest.displayName): синхронизация не выполнена."
         Write-Host "      $($_.Exception.Message)" -ForegroundColor Gray
     }
 }

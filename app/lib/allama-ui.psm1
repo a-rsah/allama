@@ -63,7 +63,7 @@ function Write-AllamaUiMenuItem {
 function Write-AllamaUiStatus {
     param(
         [Parameter(Mandatory = $true)][object]$Contract,
-        [Parameter(Mandatory = $true)][ValidateSet('ok','warn','off','info')][string]$State,
+        [Parameter(Mandatory = $true)][ValidateSet('ok','warn','off','info','error')][string]$State,
         [Parameter(Mandatory = $true)][string]$Text
     )
     $statusProperty = $Contract.statuses.PSObject.Properties[$State]

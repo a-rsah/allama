@@ -1,5 +1,5 @@
 window.allamaUiContract = {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "brand": "ALLAMA",
   "brandVersionSeparator": " · версия ",
   "layout": {
@@ -19,10 +19,11 @@ window.allamaUiContract = {
     "error": { "terminal": "Red", "previewColor": "#ff7777" }
   },
   "statuses": {
-    "ok": { "marker": "[ok]", "tone": "success" },
-    "warn": { "marker": "[!]", "tone": "warning" },
-    "off": { "marker": "[off]", "tone": "separator" },
-    "info": { "marker": "[i]", "tone": "separator" }
+    "ok": { "marker": "✓", "tone": "success" },
+    "warn": { "marker": "⚠", "tone": "warning" },
+    "off": { "marker": "○", "tone": "separator" },
+    "info": { "marker": "●", "tone": "accent" },
+    "error": { "marker": "×", "tone": "error" }
   },
   "screens": {
     "home": { "navigationLabel": "Главный экран" },
@@ -35,7 +36,8 @@ window.allamaUiContract = {
     "engineVariants": { "title": "ДВИЖОК", "navigationLabel": "Выбор сборки" },
     "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
     "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
-    "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление" }
+    "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление" },
+    "serverConsole": { "title": "ЗАПУСК МОДЕЛИ", "navigationLabel": "Консоль модели" }
   },
   "homeSections": {
     "models": "МОДЕЛИ",
@@ -46,7 +48,7 @@ window.allamaUiContract = {
   },
   "notices": {
     "updateAvailable": {
-      "marker": "[i]",
+      "marker": "●",
       "tone": "muted",
       "template": "Доступна новая версия {version}"
     }

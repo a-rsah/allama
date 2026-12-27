@@ -91,7 +91,7 @@ function renderScreen(screen, fixture) {
     );
   } else if (screen === 'models') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.models.title));
-    if (!fixture.models.length) rows.push(line('[i]', 'Моделей пока нет.', 'dim'));
+    if (!fixture.models.length) rows.push(uiRenderer.status(contract, 'info', 'Моделей пока нет.'));
     fixture.models.forEach((model, index) => {
       const tone = model.state === 'доступна' ? 'green' : 'red';
       rows.push(line(`[${index + 1}]`, `${model.name}  [${model.state}]`, tone));
@@ -120,7 +120,7 @@ function renderScreen(screen, fixture) {
     const model = fixture.models[0];
     rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.profile.title}${model ? `: ${model.name}` : ''}`));
     if (!model) {
-      rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'), '', menu('1', contract.actions.addModel), menu('0', contract.actions.back, '', true));
+      rows.push(uiRenderer.status(contract, 'info', 'Нет зарегистрированных моделей.'), '', menu('1', contract.actions.addModel), menu('0', contract.actions.back, '', true));
     } else {
       const fileTone = model.state === 'доступна' ? 'green' : 'red';
       rows.push(
@@ -141,7 +141,7 @@ function renderScreen(screen, fixture) {
   } else if (screen === 'profileSettings') {
     const model = fixture.models[0];
     rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.profileSettings.title}${model ? `: ${model.name}` : ''}`));
-    if (!model) rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'));
+    if (!model) rows.push(uiRenderer.status(contract, 'info', 'Нет зарегистрированных моделей.'));
     else {
       rows.push(
         menu('1', contract.actions.profileName, model.name),
@@ -156,7 +156,7 @@ function renderScreen(screen, fixture) {
   } else if (screen === 'serverSettings') {
     const options = fixture.serverOptions;
     rows.push(...uiRenderer.sectionHeading(contract, `${contract.screens.serverSettings.title}${fixture.models[0] ? `: ${fixture.models[0].name}` : ''}`));
-    if (!fixture.models[0]) rows.push(line('[i]', 'Нет зарегистрированных моделей.', 'dim'));
+    if (!fixture.models[0]) rows.push(uiRenderer.status(contract, 'info', 'Нет зарегистрированных моделей.'));
     else {
       rows.push(
         menu('1', contract.actions.gpuLayers, `текущее: ${options.gpuLayers}; auto зависит от сборки`),
@@ -195,7 +195,7 @@ function renderScreen(screen, fixture) {
     rows.push('', line('>', 'Номер сборки для установки (Enter — назад)', 'cyan'));
   } else if (screen === 'installed') {
     rows.push(...uiRenderer.sectionHeading(contract, contract.screens.installed.title));
-    if (!fixture.installedEngines.length) rows.push(line('[i]', 'Установленных сборок пока нет.', 'dim'));
+    if (!fixture.installedEngines.length) rows.push(uiRenderer.status(contract, 'info', 'Установленных сборок пока нет.'));
     else fixture.installedEngines.forEach(build => {
       const selected = build === fixture.engine;
       rows.push(line(selected ? '[выбрана]' : '[установлена]', build, selected ? 'green' : 'dim'));
@@ -237,6 +237,15 @@ function renderScreen(screen, fixture) {
       '',
       line('>', 'Выбери действие', 'cyan')
     );
+  } else if (screen === 'serverConsole') {
+    rows.push(...uiRenderer.sectionHeading(contract, contract.screens.serverConsole.title));
+    rows.push(
+      line('Модель', 'NVIDIA-Nemotron-3.5-Bolt-E 4B (Q4_K_XL)', 'dim'),
+      line('Сборка', 'Windows x64 · Vulkan · v1.2.0 (build b13368)', 'dim'),
+      line('API', 'http://127.0.0.1:9932/v1', 'cyan'),
+      ''
+    );
+    window.allamaServerConsolePreview.forEach(event => rows.push(uiRenderer.status(contract, event.status, event.text)));
   }
 
   return rows.join('\n');

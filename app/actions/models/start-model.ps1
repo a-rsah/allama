@@ -64,7 +64,7 @@ $StartInfo.RedirectStandardError = $true
 $ServerProcess = New-Object Diagnostics.Process
 $ServerProcess.StartInfo = $StartInfo
 $ConsoleState = New-AllamaServerConsoleState
-Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'text'; Text = 'Запускаю сервер, загружаю модель и подбираю контекст...' })
+Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Запускаю сервер, загружаю модель и подбираю контекст...' })
 $serverProcessStarted = $false
 try {
     if (-not $ServerProcess.Start()) { throw 'Не удалось запустить llama-server.' }
@@ -103,8 +103,8 @@ try {
         Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event $event
     }
     $ActualContext = [int]$Properties.default_generation_settings.n_ctx
-    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[ok]'; Tone = 'success'; Text = "Модель готова · контекст $ActualContext токенов" })
-    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = "Сервер работает · ожидаю запросы · 127.0.0.1:$Port" })
+    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = "Модель готова · контекст $ActualContext токенов" })
+    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = "Сервер работает · ожидаю запросы · 127.0.0.1:$Port" })
     & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -Mode Context -ProjectRoot $ProjectRoot -ModelId $Model.id -ContextSize $ActualContext -OutputLimit ([Math]::Min([int]$Model.outputLimit,$ActualContext))
     $nextSlotsPoll = [DateTime]::MinValue
     $slotPollFailures = 0
@@ -125,7 +125,7 @@ try {
                 $slotPollFailures++
                 if ($slotPollFailures -ge 3 -and -not $slotPollNoticeShown) {
                     $slotPollNoticeShown = $true
-                    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Marker = '[i]'; Tone = 'muted'; Text = 'Не удалось прочитать состояние запросов через /slots; сервер продолжает работать' })
+                    Write-AllamaServerConsoleEvent -State $ConsoleState -Contract $UiContract -Event ([pscustomobject]@{ Kind = 'line'; Status = 'info'; Text = 'Не удалось прочитать состояние запросов через /slots; сервер продолжает работать' })
                 }
             } else {
                 $slotPollFailures = 0

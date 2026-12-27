@@ -5,12 +5,15 @@
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 if (-not $All -and -not $VariantId) { throw 'Укажи VariantId или выбери обновление всех установленных сборок.' }
 & (Join-Path $PSScriptRoot 'refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $targets = if ($All) { @($Registry.engineBuilds.installed | ForEach-Object { [string]$_.variantId }) } else { @($VariantId) }
-if ($targets.Count -eq 0) { Write-Host '  [!] Установленных сборок для обновления нет.' -ForegroundColor Yellow; return }
+if ($targets.Count -eq 0) { Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Установленных сборок для обновления нет.'; return }
 
 $results = @()
 foreach ($target in $targets) {
@@ -36,11 +39,10 @@ foreach ($target in $targets) {
     }
 }
 foreach ($result in $results) {
-    $style = switch ($result.Status) {
-        'updated' { @('[ok]','Green') }
-        'current' { @('[i]','DarkGray') }
-        default { @('[!]','Yellow') }
+    $status = switch ($result.Status) {
+        'updated' { 'ok' }
+        'current' { 'info' }
+        default { 'warn' }
     }
-    Write-Host ("  {0} " -f $style[0]) -NoNewline -ForegroundColor $style[1]
-    Write-Host ("{0}: {1}" -f $result.VariantId,$result.Message) -ForegroundColor Gray
+    Write-AllamaUiStatus -Contract $UiContract -State $status -Text ("{0}: {1}" -f $result.VariantId,$result.Message)
 }

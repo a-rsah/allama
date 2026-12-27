@@ -7,6 +7,8 @@
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $Model = @($Registry.models | Where-Object { $_.id -ceq $ModelId }) | Select-Object -First 1
@@ -42,4 +44,4 @@ switch ($Setting) {
 $Model.serverOptions = $Options
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host ''
-Write-Host "  [ok] Параметр сервера обновлён: $Setting = $Value." -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Параметр сервера обновлён: $Setting = $Value."

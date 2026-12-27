@@ -68,3 +68,14 @@ window.allamaPreviewFixtures = {
     connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'needs-sync', lastError: 'Не удалось прочитать конфигурацию интеграции.' }]
   }
 };
+
+window.allamaServerConsolePreview = [
+  { status: 'info', text: 'Запускаю сервер, загружаю модель и подбираю контекст...' },
+  { status: 'warn', text: 'API-ключ не задан · CORS открыт для всех источников' },
+  { status: 'warn', text: 'Токенизатор модели: 3 замечаний' },
+  { status: 'info', text: 'control-токены: 50 «<|tool_response>», 212 «</s>» · удалены из EOG: «</s>»' },
+  { status: 'ok', text: 'Модель готова · контекст 131072 токенов' },
+  { status: 'info', text: 'Сервер работает · ожидаю запросы · 127.0.0.1:9932' },
+  { status: 'ok', text: 'OpenCode: контекст 131072, вывод 8192 для nvidia-nemotron-3.5-bolt-e-4b-q4_k_xl.' },
+  { status: 'info', text: 'Запрос #42 · 128 ток. · ~16.4 ток/с' }
+];

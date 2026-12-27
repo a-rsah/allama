@@ -71,7 +71,7 @@ function Read-ModelSelection {
     if ($models.Count -eq 0) {
         Write-Host ''
         Write-UiSection $UiContract.screens.modelSelection.title
-        Write-Host '  [!] Моделей пока нет.' -ForegroundColor Yellow
+        Write-UiStatus -State 'warn' -Text 'Моделей пока нет.'
         Write-Host ("      Вернись на главный экран и выбери «{0}»." -f $UiContract.actions.addModel) -ForegroundColor Gray
         return $null
     }
@@ -203,7 +203,7 @@ function Show-AppUpdateManager {
                 Write-AllamaRegistry -Paths $Paths -Registry $registry
             }
             '0' { return }
-            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
         }
         if ($choice -ne '0') {
             Write-Host ''
@@ -324,7 +324,7 @@ function Show-InstalledEngineManager {
             if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
             $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
         } else {
-            Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow
+            Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.'
         }
         Write-Host ''
         [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
@@ -336,8 +336,7 @@ function Show-EngineManager {
     while ($true) {
         Clear-Host
         if ($script:EngineCatalogNotice) {
-            $noticeMarker = if ($script:EngineCatalogNoticeTone -eq 'Green') { '[ok]' } else { '[!]' }
-            Write-Host ("  {0} {1}" -f $noticeMarker,$script:EngineCatalogNotice) -ForegroundColor $script:EngineCatalogNoticeTone
+            Write-UiStatus -State $(if ($script:EngineCatalogNoticeTone -eq 'Green') { 'ok' } else { 'warn' }) -Text $script:EngineCatalogNotice
             if ($script:EngineCatalogNoticeDetail) { Write-Host "      $($script:EngineCatalogNoticeDetail)" -ForegroundColor DarkGray }
             Write-Host ''
             $script:EngineCatalogNotice = $null
@@ -346,7 +345,7 @@ function Show-EngineManager {
         Write-UiSection $UiContract.screens.engine.title
         if ($registry.engineCatalog.stableTag) {
             Write-Host "  Каталог: $($registry.engineCatalog.stableTag) · build $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
-        } else { Write-Host '  [!] Каталог ещё не загружен.' -ForegroundColor Yellow }
+    } else { Write-UiStatus -State 'warn' -Text 'Каталог ещё не загружен.' }
         if ($registry.engineCatalog.checkedAt) {
             try { $checkedAtText = [DateTimeOffset]::Parse([string]$registry.engineCatalog.checkedAt,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
             catch { $checkedAtText = [string]$registry.engineCatalog.checkedAt }
@@ -354,7 +353,7 @@ function Show-EngineManager {
         }
         Write-Host ''
         $installed = @($registry.engineBuilds.installed)
-        if ($installed.Count -eq 0) { Write-Host '  [i] Установленные сборки ещё не добавлены.' -ForegroundColor DarkGray }
+    if ($installed.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Установленные сборки ещё не добавлены.' }
         else {
             foreach ($build in $installed) {
                 $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
@@ -374,7 +373,7 @@ function Show-EngineManager {
                 $variants = @($registry.engineCatalog.variants)
                 if ($variants.Count -eq 0) {
                     Write-Host ''
-                    Write-Host '  [!] Список сборок пуст.' -ForegroundColor Yellow
+            Write-UiStatus -State 'warn' -Text 'Список сборок пуст.'
                     Write-Host '      Обнови каталог релизов, затем повтори выбор.' -ForegroundColor Gray
                     continue
                 }
@@ -383,7 +382,7 @@ function Show-EngineManager {
             }
             '2' { Show-InstalledEngineManager }
             '0' { return }
-            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
         }
         if ($choice -ne '0') {
             Write-Host ''
@@ -423,7 +422,7 @@ function Show-ModelActions {
                 if (-not $remainingModel) { return }
             }
             '0' { return }
-            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
         }
         if ($choice -ne '0') {
             Write-Host ''
@@ -437,7 +436,7 @@ function Show-ModelManager {
         $models = @(Get-RegisteredModels)
         Clear-Host
         Write-UiSection $UiContract.screens.models.title
-        if ($models.Count -eq 0) { Write-Host '  [i] Моделей пока нет.' -ForegroundColor DarkGray }
+        if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Моделей пока нет.' }
         else {
             for ($i = 0; $i -lt $models.Count; $i++) {
                 $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
@@ -455,14 +454,14 @@ function Show-ModelManager {
         $choice = Read-UiChoice 'Выбери модель или действие'
         if (-not $choice -or $choice -eq '0') { return }
         $number = 0
-        if (-not [int]::TryParse($choice,[ref]$number)) { Write-Host '  [!] Выбери номер из меню.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+        if (-not [int]::TryParse($choice,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Выбери номер из меню.'; [void](Read-UiChoice 'Нажми Enter'); continue }
         if ($number -eq ($models.Count + 1)) {
             & (Join-Path $PSScriptRoot 'actions\models\register-model.ps1') -ProjectRoot $ProjectRoot
             Write-Host ''
             [void](Read-UiChoice 'Нажми Enter, чтобы продолжить')
             continue
         }
-        if ($number -lt 1 -or $number -gt $models.Count) { Write-Host '  [!] Такого пункта нет.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+        if ($number -lt 1 -or $number -gt $models.Count) { Write-UiStatus -State 'warn' -Text 'Такого пункта нет.'; [void](Read-UiChoice 'Нажми Enter'); continue }
         Show-ModelActions -ModelId $models[$number - 1].id
     }
 }
@@ -499,7 +498,7 @@ function Show-IntegrationManager {
                 } else { Write-Host '  Восстановление отменено.' -ForegroundColor Gray }
             }
             '0' { return }
-            default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+            default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
         }
         if ($choice -ne '0') {
             Write-Host ''
@@ -549,7 +548,7 @@ function Update-ModelProfile {
                 $value = Read-UiChoice 'Новый порт 1024–65535 (Enter — отмена)'
                 if ($value) {
                     $number = 0
-                    if (-not [int]::TryParse($value,[ref]$number)) { Write-Host '  [!] Введи целое число.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+                    if (-not [int]::TryParse($value,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Введи целое число.'; [void](Read-UiChoice 'Нажми Enter'); continue }
                     $update.Port = $number
                 }
             }
@@ -557,7 +556,7 @@ function Update-ModelProfile {
                 $value = Read-UiChoice 'Новый лимит вывода в токенах (Enter — отмена)'
                 if ($value) {
                     $number = 0
-                    if (-not [int]::TryParse($value,[ref]$number)) { Write-Host '  [!] Введи положительное целое число.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+                    if (-not [int]::TryParse($value,[ref]$number)) { Write-UiStatus -State 'warn' -Text 'Введи положительное целое число.'; [void](Read-UiChoice 'Нажми Enter'); continue }
                     $update.OutputLimit = $number
                 }
             }
@@ -569,7 +568,7 @@ function Update-ModelProfile {
                 $value = Read-UiChoice 'Полный путь к основному GGUF (Enter — отмена)'
                 if ($value) { $update.PrimaryPath = $value }
             }
-            default { Write-Host '  [!] Выбери поле из меню.' -ForegroundColor Yellow; [void](Read-UiChoice 'Нажми Enter'); continue }
+            default { Write-UiStatus -State 'warn' -Text 'Выбери поле из меню.'; [void](Read-UiChoice 'Нажми Enter'); continue }
         }
         if ($update.Count -gt 2) {
             try {
@@ -622,7 +621,7 @@ function Update-ModelServerSettings {
             '9' { 'Jinja' } '10' { 'FlashAttention' } '11' { 'Metrics' }
             default { $null }
         }
-        if (-not $setting) { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow; continue }
+        if (-not $setting) { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.'; continue }
         $prompt = switch ($setting) {
             'GpuLayers' { 'Значение: auto, all или число (Enter — отмена)' }
             { $_ -in @('KvOffload','Fit','Jinja','Metrics') } { 'Значение: on или off (Enter — отмена)' }
@@ -689,12 +688,11 @@ try {
                 '5' { Show-IntegrationManager }
                 '6' { Show-AppUpdateManager }
                 '0' { return }
-                default { Write-Host '  [!] Выбери пункт из меню.' -ForegroundColor Yellow }
+                default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
             }
         } catch {
             Write-Host ''
-            Write-Host '  [error] ' -NoNewline -ForegroundColor Red
-            Write-Host $_.Exception.Message -ForegroundColor Red
+            Write-UiStatus -State 'error' -Text $_.Exception.Message
         }
         if ($script:ExitAfterAppUpdate) { return }
         Write-Host ''

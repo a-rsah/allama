@@ -102,13 +102,18 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.3.0' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.3.1' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
     Assert-Equal $uiContract.actions.manageIntegrations 'Интеграции' 'Home menu uses the label for the integrations screen'
     Assert-Equal $uiContract.actions.repairOpenCodeProvider 'Восстановить интеграцию OpenCode' 'Shared UI contract defines the connector-specific repair action'
     $startSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\start-allama.ps1') -Encoding UTF8 -Raw
+    $runtimeStatusFiles = @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'app') -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psm1') }) + @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'connectors') -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psm1') })
+    foreach ($runtimeStatusFile in $runtimeStatusFiles) {
+        $runtimeStatusSource = Get-Content -LiteralPath $runtimeStatusFile.FullName -Encoding UTF8 -Raw
+        Assert-True ($runtimeStatusSource -notmatch '\[(?:ok|!|i|x)\]') ("Runtime status symbols are centralized in the UI contract: {0}" -f $runtimeStatusFile.Name)
+    }
     $startupCheckStart = $startSource.IndexOf('$startupRegistry = Get-Registry')
     $startupCheckEnd = $startSource.IndexOf('while ($true)',[Math]::Max(0,$startupCheckStart),[StringComparison]::Ordinal)
     Assert-True ($startupCheckStart -ge 0 -and $startupCheckEnd -gt $startupCheckStart) 'Automatic update check is part of startup before the home loop'
@@ -123,19 +128,24 @@ try {
     Assert-Equal $uiContract.actions.manageAppUpdates 'Обновление' 'Shared UI contract defines application update settings'
     Assert-Equal $uiContract.actions.installAppUpdate 'Скачать и установить обновление' 'Shared UI contract defines the in-app update action'
     Assert-Equal $uiContract.screens.updates.navigationLabel $uiContract.actions.manageAppUpdates 'Preview uses the actual update menu label'
+    Assert-Equal $uiContract.screens.serverConsole.navigationLabel 'Консоль модели' 'Preview includes the real model startup console'
     Assert-Equal $uiContract.screens.serverSettings.navigationLabel $uiContract.actions.serverSettings 'Preview navigation includes server settings'
     Assert-Equal $uiContract.screens.profileSettings.navigationLabel $uiContract.actions.editProfile 'Preview navigation includes profile editing'
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.modelSelection.navigationLabel)) 'Preview navigation includes model selection'
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.engineVariants.navigationLabel)) 'Preview navigation includes engine variant selection'
     Assert-Equal $uiContract.screens.models.navigationLabel $uiContract.actions.modelsAndProfiles 'Preview uses the actual models menu label'
     Assert-Equal $uiContract.screens.engine.navigationLabel $uiContract.actions.manageEngineBuilds 'Preview uses the actual engine menu label'
-    Assert-Equal $uiContract.notices.updateAvailable.marker '[i]' 'Shared UI contract defines the update notice marker'
+    Assert-Equal $uiContract.notices.updateAvailable.marker $uiContract.statuses.info.marker 'Update notice uses the shared info symbol'
     Assert-Equal $uiContract.notices.updateAvailable.tone 'muted' 'Shared UI contract defines the update notice tone'
-    Assert-Equal $uiContract.statuses.warn.marker '[!]' 'Shared UI contract defines the warning status marker'
+    Assert-Equal $uiContract.statuses.ok.marker '✓' 'Shared UI contract uses a checkmark for success'
+    Assert-Equal $uiContract.statuses.warn.marker '⚠' 'Shared UI contract uses a warning symbol instead of a text label'
     Assert-Equal $uiContract.statuses.warn.tone 'warning' 'Shared UI contract defines the warning status tone'
+    Assert-Equal $uiContract.statuses.info.marker '●' 'Shared UI contract uses a symbol for informational status'
+    Assert-Equal $uiContract.statuses.error.marker '×' 'Shared UI contract defines the error symbol'
     Assert-True ([string]$uiContract.notices.updateAvailable.template -match '\{version\}') 'Shared UI contract defines the version placeholder for update notices'
     $previewFixtures = Get-Content -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -Encoding UTF8 -Raw
     Assert-True ($previewFixtures -match '(?s)fresh\s*:\s*\{\s*updateAvailable:\s*''\d+\.\d+\.\d+''') 'First-run preview scenario includes a sample update notice'
+    Assert-True ($previewFixtures.Contains('window.allamaServerConsolePreview')) 'Model console design preview uses dedicated sample events'
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
@@ -257,11 +267,15 @@ try {
     Assert-Equal $infoLog.Component 'slot' 'Server log parser preserves the component name'
     $securityEvent = @(Add-AllamaServerLogRecord -State $consoleState -Record ([pscustomobject]@{ Stream = 'stderr'; Text = '0.00.124.273 W srv server_setup: security: no API key is set and CORS allows all origins' }))
     Assert-Equal $securityEvent.Count 1 'Server log parser emits a server warning'
-    Assert-Equal $securityEvent[0].Tone 'warning' 'Server warning uses the warning tone'
-    Assert-True ($securityEvent[0].Text.Contains('no API key is set')) 'Server warning keeps its actionable message'
+    Assert-Equal $securityEvent[0].Status 'warn' 'Server warning references the shared warning status'
+    Assert-Equal $securityEvent[0].Text 'API-ключ не задан · CORS открыт для всех источников' 'Known server security warning is localized and compacted'
+    Assert-True (-not $securityEvent[0].Text.Contains('github.com')) 'Known server warning omits raw upstream help URL noise'
+    $warningStatus = $uiContract.statuses.PSObject.Properties[[string]$securityEvent[0].Status].Value
+    Assert-Equal $warningStatus.marker '⚠' 'Model console warning resolves to the shared warning icon'
+    $renderedWarning = @(Write-AllamaServerConsoleEvent -State $consoleState -Contract $uiContract -Event $securityEvent[0] 6>&1)
+    Assert-True ([string]$renderedWarning[0].MessageData -match '⚠ API-ключ не задан') 'Terminal presenter renders the shared warning symbol and localized message together'
     $errorEvent = @(Add-AllamaServerLogRecord -State $consoleState -Record ([pscustomobject]@{ Stream = 'stderr'; Text = '0.01.124.273 E srv server: failed to load model' }))
-    Assert-Equal $errorEvent[0].Marker '[x]' 'Server error receives the Allama error marker'
-    Assert-Equal $errorEvent[0].Tone 'error' 'Server error receives the Allama error tone'
+    Assert-Equal $errorEvent[0].Status 'error' 'Server error references the shared error status'
     foreach ($warningLine in @(
         '0.00.916.819 W load: control-looking token:     50 ''<|tool_response>'' was not control-type; this is probably a bug in the model. its type will be overridden',
         '0.00.916.820 W load: control-looking token:    212 ''</s>'' was not control-type; this is probably a bug in the model. its type will be overridden',
@@ -282,7 +296,7 @@ try {
     $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgress -Now ([DateTime]::UtcNow.AddSeconds(1)))
     Assert-True ($slotEvents[0].Text.Contains('10 ток.') -and $slotEvents[0].Text.Contains('ток/с')) 'Slot progress reports generated tokens and sampled throughput'
     $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotFinished -Now ([DateTime]::UtcNow.AddSeconds(2)))
-    Assert-Equal $slotEvents[0].Marker '[ok]' 'Completed slot renders a completion summary'
+    Assert-Equal $slotEvents[0].Status 'ok' 'Completed slot renders a completion summary through shared status tokens'
     Assert-True ($slotEvents[0].Text.Contains('ответ 11 ток.')) 'Completion summary uses the final decoded-token count'
 
     Assert-Throws { Assert-AllamaRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'

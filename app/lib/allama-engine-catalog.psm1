@@ -1,5 +1,8 @@
 ﻿Set-StrictMode -Version Latest
 
+Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1') -Force
+$script:UiContract = Get-AllamaUiContract -ProjectRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')))
+
 function Get-GitHubRelease {
     param([Parameter(Mandatory = $true)][string]$Uri)
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -274,7 +277,7 @@ function Save-VerifiedAsset {
         }
         $actual = (Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -cne [string]$Asset.sha256) { throw "SHA-256 mismatch for '$($Asset.name)'. Expected $($Asset.sha256), got $actual." }
-        Write-Host "  [ok] SHA-256 подтверждён: $([IO.Path]::GetFileName([string]$Asset.name))" -ForegroundColor Green
+        Write-AllamaUiStatus -Contract $script:UiContract -State 'ok' -Text "SHA-256 подтверждён: $([IO.Path]::GetFileName([string]$Asset.name))"
         Move-Item -LiteralPath $temporary -Destination $destination -Force
         return $destination
     } catch {
