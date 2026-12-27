@@ -22,6 +22,7 @@ $ReleaseFiles = @(
     'app/actions/updates/check-app-updates.ps1',
     'app/actions/updates/install-app-update.ps1',
     'app/lib/allama-state.psm1',
+    'app/lib/allama-download.psm1',
     'app/lib/allama-engine-catalog.psm1',
     'app/lib/allama-process-output.psm1',
     'app/lib/allama-server-console.psm1',

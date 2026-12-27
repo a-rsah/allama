@@ -59,7 +59,15 @@ function Expand-ValidatedUpdateArchive {
     if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force }
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    $archiveName = [IO.Path]::GetFileName($ArchivePath)
+    $totalBytes = [long]0
+    foreach ($item in $entries) { $totalBytes += [long]$archive.GetEntry($item.EntryName).Length }
+    $processedBytes = [long]0
+    $lastProgressAt = Get-Date
+    $lastPercent = -1
+    $buffer = New-Object byte[] 65536
     try {
+        Write-AllamaInlineProgress -Action 'Распаковка' -Name $archiveName -Processed 0 -Total $totalBytes
         foreach ($item in $entries) {
             $targetPath = Join-Path $Destination ($item.RelativePath.Replace('/',[IO.Path]::DirectorySeparatorChar))
             if (-not (Test-PathInside -Root $Destination -Path $targetPath)) { throw "Путь обновления выходит за каталог staging: $($item.RelativePath)" }
@@ -68,9 +76,26 @@ function Expand-ValidatedUpdateArchive {
             $inputStream = $archive.GetEntry($item.EntryName).Open()
             try {
                 $outputStream = [IO.File]::Open($targetPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-                try { $inputStream.CopyTo($outputStream) } finally { $outputStream.Dispose() }
+                try {
+                    while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                        $outputStream.Write($buffer,0,$read)
+                        $processedBytes += $read
+                        $now = Get-Date
+                        $percent = if ($totalBytes -gt 0) { [int][Math]::Floor(100 * $processedBytes / $totalBytes) } else { -1 }
+                        if ($percent -ne $lastPercent -or ($now - $lastProgressAt).TotalMilliseconds -ge 250) {
+                            Write-AllamaInlineProgress -Action 'Распаковка' -Name $archiveName -Processed $processedBytes -Total $totalBytes
+                            $lastProgressAt = $now
+                            $lastPercent = $percent
+                        }
+                    }
+                } finally { $outputStream.Dispose() }
             } finally { $inputStream.Dispose() }
         }
+        Write-AllamaInlineProgress -Action 'Распаковка' -Name $archiveName -Processed $processedBytes -Total $totalBytes
+        try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
+    } catch {
+        try { if (-not [Console]::IsOutputRedirected) { [Console]::WriteLine() } } catch { }
+        throw
     } finally { $archive.Dispose() }
     return $entries.Count
 }
@@ -158,7 +183,10 @@ function Invoke-StagedUpdate {
 
 $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
 if ($ValidateArchiveOnly) {
-    if ($DestinationPath) { $validatedCount = Expand-ValidatedUpdateArchive -ArchivePath $ArchivePath -Destination $DestinationPath }
+    if ($DestinationPath) {
+        Import-Module (Join-Path $ProjectRoot 'app\lib\allama-download.psm1') -Force
+        $validatedCount = Expand-ValidatedUpdateArchive -ArchivePath $ArchivePath -Destination $DestinationPath
+    }
     else { $validatedCount = @(Get-UpdateArchiveEntries -ArchivePath $ArchivePath).Count }
     Write-Output $validatedCount
     return
@@ -173,6 +201,9 @@ if ($ApplyStagedUpdate) {
 }
 
 Import-Module (Join-Path $ProjectRoot 'app\lib\allama-state.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-ui.psm1') -Force
+Import-Module (Join-Path $ProjectRoot 'app\lib\allama-download.psm1') -Force
+$UiContract = Get-AllamaUiContract -ProjectRoot $ProjectRoot
 $paths = Get-AllamaPaths -ProjectRoot $ProjectRoot
 $checkResult = & (Join-Path $ProjectRoot 'app\actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot -ForceCheck
 if ($checkResult.Status -ne 'available') { throw 'Новая стабильная версия не найдена. Сначала проверь обновления.' }
@@ -199,9 +230,10 @@ $payloadPath = Join-Path $updateRoot 'payload'
 if (Test-Path -LiteralPath $updateRoot) { Remove-Item -LiteralPath $updateRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $updateRoot -Force | Out-Null
 try {
-    Write-Host ("  Скачиваю Allama {0}..." -f $targetVersion) -ForegroundColor Cyan
-    Invoke-WebRequest -Uri ([string]$archiveAsset.browser_download_url) -OutFile $archivePath -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
-    Invoke-WebRequest -Uri ([string]$checksumAsset.browser_download_url) -OutFile $checksumPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+    Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text ("Скачиваю Allama {0}" -f $targetVersion)
+    [void](Save-AllamaDownload -Uri ([uri][string]$archiveAsset.browser_download_url) -DestinationPath $archivePath -Name $archiveName -ExpectedBytes ([long]$archiveAsset.size) -TimeoutSeconds 120 -ShowProgress)
+    Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text 'Получаю SHA-256 sidecar'
+    [void](Save-AllamaDownload -Uri ([uri][string]$checksumAsset.browser_download_url) -DestinationPath $checksumPath -Name $checksumName -ExpectedBytes ([long]$checksumAsset.size) -TimeoutSeconds 30)
     if ((Get-Item -LiteralPath $archivePath).Length -ne [long]$archiveAsset.size) { throw 'Размер portable-архива не совпадает с GitHub release metadata.' }
     $checksumText = Get-Content -LiteralPath $checksumPath -Raw -Encoding UTF8
     $checksumMatch = [regex]::Match($checksumText,'(?im)^\s*([0-9a-f]{64})\s+\*?' + [regex]::Escape($archiveName) + '\s*$')
@@ -221,4 +253,4 @@ $versionLiteral = $targetVersion.Replace("'","''")
 $childCommand = "& '$scriptLiteral' -ProjectRoot '$rootLiteral' -ApplyStagedUpdate -PayloadRoot '$payloadLiteral' -Version '$versionLiteral' -ParentProcessId $PID -ParentStartedAtTicks $parentStartTicks"
 $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
 Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$encodedCommand) | Out-Null
-Write-Host ("  Обновление {0} подготовлено. Allama закроется и запустится снова." -f $targetVersion) -ForegroundColor Green
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text ("Обновление {0} подготовлено · Allama закроется и запустится снова" -f $targetVersion)

@@ -40,6 +40,7 @@ app/
       sync-connectors.ps1
   lib/
     allama-state.psm1
+    allama-download.psm1
     allama-engine-catalog.psm1
 connectors/
   opencode/
@@ -104,7 +105,7 @@ tests/                      # только в checkout, не в portable ZIP
 
 Пользовательские GGUF и конфиг OpenCode остаются внешними по назначению. OpenCode — явно согласованное исключение для connector-управления; его конфиг резервируется перед изменением.
 
-Обновление приложения записывает релизный архив в `data/staging/`, проверяет SHA-256 sidecar и допустимые пути архива. После выхода текущего процесса применяются только файлы `start.cmd`, `app/` и `connectors/`; прежние файлы и `data/registry.json` сохраняются в `data/backups/app-updates/`. Ошибка применения откатывает уже заменённые runtime-файлы.
+Обновление приложения скачивает ZIP и SHA-256 sidecar потоково в `data/staging/`, показывает общий inline progress bar Allama при скачивании и распаковке, затем проверяет sidecar и допустимые пути архива. После выхода текущего процесса применяются только файлы `start.cmd`, `app/` и `connectors/`; прежние файлы и `data/registry.json` сохраняются в `data/backups/app-updates/`. Ошибка применения откатывает уже заменённые runtime-файлы.
 
 ## Документация и изменение решений
 

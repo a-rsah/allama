@@ -1,4 +1,6 @@
-﻿function New-AllamaServerConsoleState {
+﻿Import-Module (Join-Path $PSScriptRoot 'allama-ui.psm1') -Force
+
+function New-AllamaServerConsoleState {
     return [pscustomobject]@{
         TokenizerWarnings = (New-Object 'System.Collections.Generic.List[object]')
         Slots = @{}
@@ -111,7 +113,9 @@ function ConvertFrom-AllamaServerSlots {
         $nextToken = $slot.next_token
         if ($nextToken -is [array] -or $nextToken -is [System.Collections.IList]) { $nextToken = @($nextToken) | Select-Object -First 1 }
         $decoded = 0
-        if ($nextToken -and $nextToken.PSObject.Properties['n_decoded']) { $decoded = [int]$nextToken.n_decoded }
+        $decodedProperty = $slot.PSObject.Properties['n_decoded']
+        if ($decodedProperty) { $decoded = [int]$decodedProperty.Value }
+        elseif ($nextToken -and $nextToken.PSObject.Properties['n_decoded']) { $decoded = [int]$nextToken.n_decoded }
         $snapshots.Add([pscustomobject]@{
             SlotId = [int]$idProperty.Value
             TaskId = if ($taskIdProperty) { [string]$taskIdProperty.Value } else { '' }
@@ -124,6 +128,52 @@ function ConvertFrom-AllamaServerSlots {
         })
     }
     return $snapshots.ToArray()
+}
+
+function Test-AllamaServerWebUiResponse {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][int]$StatusCode,[string]$ContentType)
+    return ($StatusCode -ge 200 -and $StatusCode -lt 300 -and $ContentType -match '(?i)^text/html(?:\s*;|$)')
+}
+
+function Get-AllamaServerWebUiStatus {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][uri]$Uri,[int]$TimeoutMilliseconds = 1500)
+    $request = [Net.HttpWebRequest]::Create($Uri)
+    $request.Method = 'GET'
+    $request.Timeout = [Math]::Max(250,$TimeoutMilliseconds)
+    $request.ReadWriteTimeout = $request.Timeout
+    $request.AllowAutoRedirect = $true
+    $request.KeepAlive = $false
+    $response = $null
+    $failedResponse = $null
+    try {
+        $response = [Net.HttpWebResponse]$request.GetResponse()
+        $statusCode = [int]$response.StatusCode
+        $available = Test-AllamaServerWebUiResponse -StatusCode $statusCode -ContentType ([string]$response.ContentType)
+        return [pscustomobject]@{
+            State = if ($available) { 'available' } elseif ($statusCode -eq 404) { 'missing' } else { 'unknown' }
+            Available = $available
+            StatusCode = $statusCode
+            Uri = [string]$Uri
+        }
+    } catch [Net.WebException] {
+        $failedResponse = $_.Exception.Response -as [Net.HttpWebResponse]
+        $statusCode = if ($failedResponse) { [int]$failedResponse.StatusCode } else { 0 }
+        $contentType = if ($failedResponse) { [string]$failedResponse.ContentType } else { '' }
+        $available = Test-AllamaServerWebUiResponse -StatusCode $statusCode -ContentType $contentType
+        return [pscustomobject]@{
+            State = if ($available) { 'available' } elseif ($statusCode -eq 404) { 'missing' } else { 'unknown' }
+            Available = $available
+            StatusCode = $statusCode
+            Uri = [string]$Uri
+        }
+    } catch {
+        return [pscustomobject]@{ State = 'unknown'; Available = $false; StatusCode = 0; Uri = [string]$Uri }
+    } finally {
+        if ($response) { $response.Dispose() }
+        if ($failedResponse) { $failedResponse.Dispose() }
+    }
 }
 
 function Update-AllamaServerConsoleSlots {
@@ -144,7 +194,7 @@ function Update-AllamaServerConsoleSlots {
             if ($previous) {
                 $finalTokens = if ($snapshot.HasTask -and $snapshot.TaskId -ceq $previous.TaskId) { $snapshot.GeneratedTokens } else { $previous.GeneratedTokens }
                 $promptTokens = if ($snapshot.PromptTokens -gt 0) { $snapshot.PromptTokens } else { $previous.PromptTokens }
-                $suffix = if ($previous.Rate -gt 0) { ' · ~{0} ток/с' -f ([Math]::Round($previous.Rate,1)) } else { '' }
+                $suffix = if ($previous.Rate -gt 0 -and $finalTokens -ge 10) { ' · сред. {0} ток/с' -f ([Math]::Round($previous.Rate,1)) } else { '' }
                 $completed.Add([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.{3}' -f $previous.TaskId,$promptTokens,$finalTokens,$suffix) })
             }
             continue
@@ -154,20 +204,28 @@ function Update-AllamaServerConsoleSlots {
             $completed.Add([pscustomobject]@{ Kind = 'line'; Status = 'ok'; Text = ('Запрос #{0} завершён · вход {1} · ответ {2} ток.' -f $previous.TaskId,$previous.PromptTokens,$previous.GeneratedTokens) })
             $previous = $null
         }
+        $generationStartedAt = if ($previous -and $previous.GenerationStartedAt) { [DateTime]$previous.GenerationStartedAt } else { $null }
+        $generationStartTokens = if ($previous) { [int]$previous.GenerationStartTokens } else { 0 }
+        if ($snapshot.GeneratedTokens -gt 0 -and -not $generationStartedAt) {
+            $generationStartedAt = $Now
+            $generationStartTokens = $snapshot.GeneratedTokens
+        }
         $rate = 0.0
-        if ($previous -and $snapshot.GeneratedTokens -gt $previous.GeneratedTokens) {
-            $elapsed = ($Now - $previous.SampledAt).TotalSeconds
-            if ($elapsed -gt 0) { $rate = ($snapshot.GeneratedTokens - $previous.GeneratedTokens) / $elapsed }
-        } elseif ($previous) { $rate = [double]$previous.Rate }
+        if ($generationStartedAt) {
+            $elapsed = ($Now - $generationStartedAt).TotalSeconds
+            $generatedSinceStart = $snapshot.GeneratedTokens - $generationStartTokens
+            if ($elapsed -ge 1 -and $generatedSinceStart -ge 10) { $rate = $generatedSinceStart / $elapsed }
+        }
 
         $current = [pscustomobject]@{
             SlotId = $snapshot.SlotId; TaskId = $snapshot.TaskId; PromptTokens = $snapshot.PromptTokens
             PromptProcessed = $snapshot.PromptProcessed; PromptCached = $snapshot.PromptCached
-            GeneratedTokens = $snapshot.GeneratedTokens; Rate = $rate; SampledAt = $Now
+            GeneratedTokens = $snapshot.GeneratedTokens; Rate = $rate
+            GenerationStartedAt = $generationStartedAt; GenerationStartTokens = $generationStartTokens
         }
         $active[$key] = $current
         if ($snapshot.GeneratedTokens -gt 0) {
-            $rateText = if ($rate -gt 0) { ' · ~{0} ток/с' -f ([Math]::Round($rate,1)) } else { '' }
+            $rateText = if ($rate -gt 0) { ' · сред. {0} ток/с' -f ([Math]::Round($rate,1)) } else { '' }
             $progressParts.Add(('Запрос #{0} · {1} ток.{2}' -f $snapshot.TaskId,$snapshot.GeneratedTokens,$rateText))
         } else {
             $progressParts.Add(('Запрос #{0} · обработка входа {1}/{2} ток.' -f $snapshot.TaskId,($snapshot.PromptProcessed + $snapshot.PromptCached),$snapshot.PromptTokens))
@@ -199,7 +257,7 @@ function Write-AllamaServerConsoleEvent {
     if (-not $toneProperty) { throw "UI status '$statusName' references an unknown tone." }
     $marker = [string]$statusProperty.Value.marker
     $tone = [string]$toneProperty.Value.terminal
-    $line = (' ' * [int]$Contract.layout.indent) + $marker + ' ' + [string]$Event.Text
+    $line = (' ' * [int]$Contract.layout.indent) + $marker + ' ' + (Format-AllamaUiText -Text ([string]$Event.Text))
     if ($Event.Kind -eq 'progress') {
         $padding = [Math]::Max(0,[int]$State.ProgressLineLength - $line.Length)
         Write-Host -NoNewline ("`r" + $line + (' ' * $padding)) -ForegroundColor $tone
@@ -217,4 +275,4 @@ function Complete-AllamaServerConsoleProgress {
     if ($State.ProgressVisible) { Write-Host ''; $State.ProgressVisible = $false; $State.ProgressLineLength = 0 }
 }
 
-Export-ModuleMember -Function New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, Complete-AllamaServerTokenizerWarnings, ConvertFrom-AllamaServerSlots, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress
+Export-ModuleMember -Function New-AllamaServerConsoleState, ConvertFrom-AllamaServerLogRecord, Add-AllamaServerLogRecord, Complete-AllamaServerTokenizerWarnings, ConvertFrom-AllamaServerSlots, Test-AllamaServerWebUiResponse, Get-AllamaServerWebUiStatus, Update-AllamaServerConsoleSlots, Write-AllamaServerConsoleEvent, Complete-AllamaServerConsoleProgress

@@ -13,7 +13,7 @@ if (-not $All -and -not $VariantId) { throw 'Укажи VariantId или выб�
 $Paths = Initialize-AllamaState -ProjectRoot $ProjectRoot
 $Registry = Read-AllamaRegistry -Paths $Paths
 $targets = if ($All) { @($Registry.engineBuilds.installed | ForEach-Object { [string]$_.variantId }) } else { @($VariantId) }
-if ($targets.Count -eq 0) { Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Установленных сборок для обновления нет.'; return }
+if ($targets.Count -eq 0) { Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text 'Установленных сборок для обновления нет'; return }
 
 $results = @()
 foreach ($target in $targets) {

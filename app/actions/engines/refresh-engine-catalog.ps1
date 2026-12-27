@@ -14,5 +14,5 @@ $Registry.engineCatalog.checkedAt = $Catalog.checkedAt
 $Registry.engineCatalog.variants = @($Catalog.variants)
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host ''
-Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Каталог обновлён: $($Catalog.stableTag), binary build $($Catalog.buildTag)."
-Write-Host "  Доступно вариантов Windows x64: $(@($Catalog.variants).Count)." -ForegroundColor Gray
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Каталог обновлён: $($Catalog.stableTag), binary build $($Catalog.buildTag)"
+Write-AllamaUiDetail -Contract $UiContract -Label 'Вариантов' -Value ("Windows x64: {0}" -f @($Catalog.variants).Count)

@@ -62,7 +62,7 @@ foreach ($directory in @(Get-ChildItem -LiteralPath $connectorRoot -Directory | 
         $freshStateProperty.Value.lastError = $_.Exception.Message
         Write-AllamaRegistry -Paths $Paths -Registry $fresh
         Write-Host ''
-        Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text "$($manifest.displayName): синхронизация не выполнена."
-        Write-Host "      $($_.Exception.Message)" -ForegroundColor Gray
+        Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text "$($manifest.displayName): синхронизация не выполнена"
+        Write-AllamaUiDetail -Contract $UiContract -Label 'Причина' -Value $_.Exception.Message
     }
 }

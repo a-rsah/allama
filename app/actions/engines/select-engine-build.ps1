@@ -16,4 +16,4 @@ if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "Исполн�
 $Registry.engineBuilds.selectedVariantId = $VariantId
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host ''
-Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Выбрана сборка: $($Build.displayName)."
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Выбрана сборка: $($Build.displayName)"

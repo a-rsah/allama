@@ -35,11 +35,11 @@ $installedNewBuild = $false
 New-Item -ItemType Directory -Path $downloadRoot,$payloadRoot -Force | Out-Null
 try {
     Write-Host ''
-    Write-Host "  [..] Загружаю и проверяю файлы сборки: $($Variant.displayName)." -ForegroundColor Cyan
+    Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text "Загружаю и проверяю файлы сборки: $($Variant.displayName)"
     foreach ($asset in @($Variant.assets)) {
         Save-VerifiedAsset -Asset $asset -DestinationDirectory $downloadRoot | Out-Null
     }
-    Write-Host '  [..] Распаковываю и проверяю llama-server.exe.' -ForegroundColor Cyan
+    Write-AllamaUiStatus -Contract $UiContract -State 'info' -Text 'Распаковываю и проверяю llama-server.exe'
     foreach ($asset in @($Variant.assets)) {
         Expand-AllamaArchive -ArchivePath (Join-Path $downloadRoot $asset.name) -DestinationDirectory $payloadRoot
     }
@@ -50,7 +50,7 @@ try {
 
     $oldBuild = @($Registry.engineBuilds.installed | Where-Object { $_.variantId -ceq $VariantId }) | Select-Object -First 1
     if ($oldBuild -and $oldBuild.stableTag -ceq $Variant.stableTag -and $oldBuild.buildTag -ceq $Variant.buildTag) {
-        Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Сборка уже актуальна: $($Variant.stableTag)."
+        Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Сборка уже актуальна: $($Variant.stableTag)"
         return
     }
     if (Test-Path -LiteralPath $destination) {
@@ -90,7 +90,7 @@ try {
             Remove-Item -LiteralPath $resolvedBackup -Recurse -Force
         }
     }
-    Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Установлена сборка: $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))."
+    Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Установлена сборка: $($Variant.displayName), $($Variant.stableTag) (build $($Variant.buildTag))"
 } finally {
     if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }
 }

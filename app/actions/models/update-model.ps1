@@ -48,4 +48,4 @@ if ($PSBoundParameters.ContainsKey('Port')) {
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
-Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Профиль обновлён: $($Model.displayName)."
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Профиль обновлён: $($Model.displayName)"

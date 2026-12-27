@@ -60,10 +60,25 @@ function Write-UiMenuItem {
     Write-AllamaUiMenuItem -Contract $UiContract -Key $Key -Label $Label -Hint $Hint -Muted:$Muted
 }
 
+function Write-UiText {
+    param([Parameter(Mandatory = $true)][string]$Text,[string]$Tone = 'text')
+    Write-AllamaUiText -Contract $UiContract -Text $Text -Tone $Tone
+}
+
+function Write-UiDetail {
+    param([Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$Value)
+    Write-AllamaUiDetail -Contract $UiContract -Label $Label -Value $Value
+}
+
+function Write-UiListItem {
+    param([Parameter(Mandatory = $true)][string]$Index,[Parameter(Mandatory = $true)][string]$Label,[Parameter(Mandatory = $true)][string]$State)
+    Write-AllamaUiListItem -Contract $UiContract -Index $Index -Label $Label -State $State
+}
+
 function Read-UiChoice {
     param([string]$Prompt = 'Выбери пункт (Enter — назад)')
-    Write-AllamaUiPrompt -Contract $UiContract
-    return Read-Host $Prompt
+    Write-AllamaUiPrompt -Contract $UiContract -Text $Prompt
+    return Read-Host
 }
 
 function Read-ModelSelection {
@@ -71,16 +86,14 @@ function Read-ModelSelection {
     if ($models.Count -eq 0) {
         Write-Host ''
         Write-UiSection $UiContract.screens.modelSelection.title
-        Write-UiStatus -State 'warn' -Text 'Моделей пока нет.'
-        Write-Host ("      Вернись на главный экран и выбери «{0}»." -f $UiContract.actions.addModel) -ForegroundColor Gray
+        Write-UiStatus -State 'warn' -Text 'Моделей пока нет'
+        Write-UiText -Text ("Вернись на главный экран и выбери «{0}»" -f $UiContract.actions.addModel) -Tone 'muted'
         return $null
     }
     for ($i = 0; $i -lt $models.Count; $i++) {
         $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
-        Write-Host $models[$i].displayName -NoNewline -ForegroundColor White
-        $state = if ($missingFiles -eq 0) { '[доступна]' } else { '[файл не найден]' }
-        Write-Host ("  $state") -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
+        $state = if ($missingFiles -eq 0) { 'available' } else { 'missingFile' }
+        Write-UiListItem -Index ([string]($i + 1)) -Label $models[$i].displayName -State $state
     }
     Write-Host ''
     $answer = Read-UiChoice 'Номер модели (Enter — назад)'
@@ -148,21 +161,21 @@ function Show-AppUpdateManager {
         $availableVersion = Get-UpdatePreferenceValue -Registry $registry -Name 'updateAvailableVersion' -DefaultValue $null
         $releaseUrl = Get-UpdatePreferenceValue -Registry $registry -Name 'updateReleaseUrl' -DefaultValue $null
         if ($availableVersion -and ([version]$availableVersion -gt [version]$UiContract.version)) {
-            Write-UiStatus -State 'warn' -Text ("Доступна версия {0}." -f $availableVersion)
-            Write-Host ("  Релиз: {0}" -f $releaseUrl) -ForegroundColor DarkGray
+            Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $availableVersion)
+            Write-UiDetail -Label 'Релиз' -Value $releaseUrl
         } else {
             $lastUpdateError = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckLastError' -DefaultValue $null
             if ($lastUpdateError) {
-                Write-UiStatus -State 'warn' -Text 'Не удалось получить актуальный статус обновлений.'
-                Write-Host ("  Причина: {0}" -f $lastUpdateError) -ForegroundColor DarkGray
-            } else { Write-UiStatus -State 'info' -Text ("Установлена последняя проверенная версия {0}." -f $UiContract.version) }
+                Write-UiStatus -State 'warn' -Text 'Не удалось получить актуальный статус обновлений'
+                Write-UiDetail -Label 'Причина' -Value $lastUpdateError
+            } else { Write-UiStatus -State 'info' -Text ("Установлена последняя проверенная версия {0}" -f $UiContract.version) }
         }
         $lastUpdateCheck = Get-UpdatePreferenceValue -Registry $registry -Name 'updateCheckCheckedAt' -DefaultValue $null
         if ($lastUpdateCheck) {
             try { $checkedAt = [DateTimeOffset]::Parse([string]$lastUpdateCheck,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
             catch { $checkedAt = [string]$lastUpdateCheck }
-            Write-Host ("  Последняя проверка: {0}" -f $checkedAt) -ForegroundColor DarkGray
-        } else { Write-Host '  Последняя проверка: ещё не выполнялась' -ForegroundColor DarkGray }
+            Write-UiDetail -Label 'Последняя проверка' -Value $checkedAt
+        } else { Write-UiDetail -Label 'Последняя проверка' -Value 'ещё не выполнялась' }
         Write-Host ''
         Write-UiMenuItem '1' $UiContract.actions.checkAppUpdates
         $autoCheckEnabled = [bool](Get-UpdatePreferenceValue -Registry $registry -Name 'autoCheckUpdates' -DefaultValue $true)
@@ -178,13 +191,13 @@ function Show-AppUpdateManager {
                 $result = & (Join-Path $PSScriptRoot 'actions\updates\check-app-updates.ps1') -ProjectRoot $ProjectRoot -ForceCheck
                 Write-Host ''
                 if ($result.Status -eq 'available') {
-                    Write-UiStatus -State 'warn' -Text ("Доступна версия {0}." -f $result.AvailableVersion)
-                    Write-Host ("  Открой релиз: {0}" -f $result.ReleaseUrl) -ForegroundColor Gray
+                    Write-UiStatus -State 'warn' -Text ("Доступна версия {0}" -f $result.AvailableVersion)
+                    Write-UiDetail -Label 'Открой релиз' -Value $result.ReleaseUrl
                 } elseif ($result.Status -eq 'current') {
-                    Write-UiStatus -State 'ok' -Text ("У тебя последняя версия {0}." -f $UiContract.version)
+                    Write-UiStatus -State 'ok' -Text ("У тебя последняя версия {0}" -f $UiContract.version)
                 } else {
-                    Write-UiStatus -State 'warn' -Text 'Не удалось проверить обновления.'
-                    Write-Host ("  {0}" -f $result.Error) -ForegroundColor DarkGray
+                    Write-UiStatus -State 'warn' -Text 'Не удалось проверить обновления'
+                    Write-UiText -Text $result.Error -Tone 'muted'
                 }
             }
             '2' {
@@ -193,7 +206,7 @@ function Show-AppUpdateManager {
                     continue
                 }
                 $confirmation = Read-UiChoice ("Установить Allama {0}? Введи ДА (Enter — отмена)" -f $availableVersion)
-                if ($confirmation -cne 'ДА') { Write-Host '  Обновление отменено.' -ForegroundColor Gray; continue }
+                if ($confirmation -cne 'ДА') { Write-UiText -Text 'Обновление отменено' -Tone 'muted'; continue }
                 & (Join-Path $PSScriptRoot 'actions\updates\install-app-update.ps1') -ProjectRoot $ProjectRoot
                 $script:ExitAfterAppUpdate = $true
                 return
@@ -230,17 +243,17 @@ function Get-EngineState {
     }
     if ($refreshCatalog) {
         Write-Host ''
-        Write-Host '  [..] Проверяю каталог сборок llama.cpp...' -ForegroundColor Cyan
+        Write-UiStatus -State 'info' -Text 'Проверяю каталог сборок llama.cpp'
         try {
             & (Join-Path $PSScriptRoot 'actions\engines\refresh-engine-catalog.ps1') -ProjectRoot $ProjectRoot
             $registry = Get-Registry
-            $script:EngineCatalogNotice = 'Каталог сборок обновлён.'
+            $script:EngineCatalogNotice = 'Каталог сборок обновлён'
             $script:EngineCatalogNoticeTone = 'Green'
         }
         catch {
             $cachedVariants = @($registry.engineCatalog.variants).Count
-            if ($cachedVariants -gt 0) { $script:EngineCatalogNotice = 'Не удалось обновить каталог; показаны сохранённые данные.' }
-            else { $script:EngineCatalogNotice = 'Не удалось загрузить каталог сборок. Проверь подключение к сети и повтори позже.' }
+            if ($cachedVariants -gt 0) { $script:EngineCatalogNotice = 'Не удалось обновить каталог; показаны сохранённые данные' }
+            else { $script:EngineCatalogNotice = 'Не удалось загрузить каталог сборок. Проверь подключение к сети и повтори позже' }
             $script:EngineCatalogNoticeDetail = $_.Exception.Message
             $script:EngineCatalogNoticeTone = 'Yellow'
         }
@@ -253,12 +266,9 @@ function Read-EngineVariant {
     for ($i = 0; $i -lt $Variants.Count; $i++) {
         $variant = $Variants[$i]
         $installed = @((Get-Registry).engineBuilds.installed | Where-Object { $_.variantId -ceq $variant.variantId }) | Select-Object -First 1
-        Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
-        Write-Host $variant.displayName -NoNewline -ForegroundColor White
-        if ($installed) { Write-Host ("  [установлена $($installed.stableTag)]") -ForegroundColor Green }
-        elseif (-not $variant.installable) { Write-Host '  [недоступна]' -ForegroundColor Red }
-        else { Write-Host '  [доступна]' -ForegroundColor Gray }
-        if (-not $variant.installable) { Write-Host ("      Причина: $($variant.unavailableReason)") -ForegroundColor DarkGray }
+        $state = if ($installed) { 'installed' } elseif (-not $variant.installable) { 'unavailable' } else { 'available' }
+        Write-UiListItem -Index ([string]($i + 1)) -Label $variant.displayName -State $state
+        if (-not $variant.installable) { Write-UiDetail -Label 'Причина' -Value $variant.unavailableReason }
     }
     Write-Host ''
     $answer = Read-UiChoice $Prompt
@@ -277,9 +287,9 @@ function Show-InstalledEngineManager {
         Write-UiSection $UiContract.screens.installed.title
         foreach ($build in $installed) {
             $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
-            $marker = if ($isSelected) { '[выбрана]' } else { '[установлена]' }
-            Write-Host ("  {0} " -f $marker) -NoNewline -ForegroundColor $(if ($isSelected) { 'Green' } else { 'DarkGray' })
-            Write-Host "$($build.displayName)  $($build.stableTag)" -ForegroundColor White
+            $state = if ($isSelected) { 'selected' } else { 'installed' }
+            $installedIndex = [Array]::IndexOf($installed,$build) + 1
+            Write-UiListItem -Index ([string]$installedIndex) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state
         }
         Write-Host ''
         $nextChoice = 1
@@ -307,9 +317,8 @@ function Show-InstalledEngineManager {
         } elseif ($selectChoice -and $choice -eq $selectChoice) {
             for ($i = 0; $i -lt $installed.Count; $i++) {
                 $isSelected = $installed[$i].variantId -ceq $registry.engineBuilds.selectedVariantId
-                Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
-                Write-Host $installed[$i].displayName -NoNewline -ForegroundColor White
-                if ($isSelected) { Write-Host '  [выбрана]' -ForegroundColor Green } else { Write-Host '' }
+                $state = if ($isSelected) { 'selected' } else { 'installed' }
+                Write-UiListItem -Index ([string]($i + 1)) -Label $installed[$i].displayName -State $state
             }
             Write-Host ''
             $answer = Read-UiChoice 'Номер активной сборки (Enter — отмена)'
@@ -322,7 +331,7 @@ function Show-InstalledEngineManager {
             $server = Join-Path (Join-Path $Paths.Engines $selectedBuild.relativePath) 'llama-server.exe'
             $deviceCheck = Invoke-AllamaExecutable -FilePath $server -Arguments @('--list-devices')
             if ($deviceCheck.ExitCode -ne 0) { throw "Проверка устройств завершилась с кодом $($deviceCheck.ExitCode)." }
-            $deviceCheck.Output | ForEach-Object { Write-Host ('  ' + $_) -ForegroundColor Gray }
+            $deviceCheck.Output | ForEach-Object { Write-UiText -Text $_ -Tone 'muted' }
         } else {
             Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.'
         }
@@ -337,29 +346,28 @@ function Show-EngineManager {
         Clear-Host
         if ($script:EngineCatalogNotice) {
             Write-UiStatus -State $(if ($script:EngineCatalogNoticeTone -eq 'Green') { 'ok' } else { 'warn' }) -Text $script:EngineCatalogNotice
-            if ($script:EngineCatalogNoticeDetail) { Write-Host "      $($script:EngineCatalogNoticeDetail)" -ForegroundColor DarkGray }
+            if ($script:EngineCatalogNoticeDetail) { Write-UiDetail -Label 'Причина' -Value $script:EngineCatalogNoticeDetail }
             Write-Host ''
             $script:EngineCatalogNotice = $null
             $script:EngineCatalogNoticeDetail = $null
         }
         Write-UiSection $UiContract.screens.engine.title
         if ($registry.engineCatalog.stableTag) {
-            Write-Host "  Каталог: $($registry.engineCatalog.stableTag) · build $($registry.engineCatalog.buildTag)" -ForegroundColor Gray
-    } else { Write-UiStatus -State 'warn' -Text 'Каталог ещё не загружен.' }
+            Write-UiDetail -Label 'Каталог' -Value ("{0} · build {1}" -f $registry.engineCatalog.stableTag,$registry.engineCatalog.buildTag)
+    } else { Write-UiStatus -State 'warn' -Text 'Каталог ещё не загружен' }
         if ($registry.engineCatalog.checkedAt) {
             try { $checkedAtText = [DateTimeOffset]::Parse([string]$registry.engineCatalog.checkedAt,[Globalization.CultureInfo]::InvariantCulture).ToLocalTime().ToString('dd.MM.yyyy HH:mm') }
             catch { $checkedAtText = [string]$registry.engineCatalog.checkedAt }
-            Write-Host "  Проверен: $checkedAtText" -ForegroundColor DarkGray
+            Write-UiDetail -Label 'Проверен' -Value $checkedAtText
         }
         Write-Host ''
         $installed = @($registry.engineBuilds.installed)
-    if ($installed.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Установленные сборки ещё не добавлены.' }
+        if ($installed.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Установленные сборки ещё не добавлены' }
         else {
             foreach ($build in $installed) {
                 $isSelected = $build.variantId -ceq $registry.engineBuilds.selectedVariantId
-                $marker = if ($isSelected) { '[выбрана]' } else { '[установлена]' }
-                Write-Host ("  {0,-12} " -f $marker) -NoNewline -ForegroundColor $(if ($isSelected) { 'Green' } else { 'DarkGray' })
-                Write-Host "$($build.displayName)  $($build.stableTag)" -ForegroundColor White
+                $state = if ($isSelected) { 'selected' } else { 'installed' }
+                Write-UiListItem -Index ([string]([Array]::IndexOf($installed,$build) + 1)) -Label ("{0} · {1}" -f $build.displayName,$build.stableTag) -State $state
             }
         }
         Write-UiSection $UiContract.auxiliarySections.actions
@@ -373,8 +381,8 @@ function Show-EngineManager {
                 $variants = @($registry.engineCatalog.variants)
                 if ($variants.Count -eq 0) {
                     Write-Host ''
-            Write-UiStatus -State 'warn' -Text 'Список сборок пуст.'
-                    Write-Host '      Обнови каталог релизов, затем повтори выбор.' -ForegroundColor Gray
+                    Write-UiStatus -State 'warn' -Text 'Список сборок пуст'
+                    Write-UiText -Text 'Обнови каталог релизов, затем повтори выбор' -Tone 'muted'
                     continue
                 }
                 $variant = Read-EngineVariant -Variants $variants -Prompt 'Номер сборки для установки (Enter — назад)'
@@ -400,10 +408,10 @@ function Show-ModelActions {
         Clear-Host
         Write-UiSection ("{0}: {1}" -f $UiContract.screens.profileSettings.title,$model.displayName)
         $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-        $fileState = if ($missingFiles -eq 0) { 'доступна' } else { 'файл не найден' }
-        Write-Host ("  GGUF      : {0} [{1}]" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState) -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
-        Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
-        Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
+        $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
+        Write-UiDetail -Label 'GGUF' -Value ("{0} · {1}" -f [IO.Path]::GetFileName([string]$model.primaryPath),$fileState)
+        Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $model.apiAlias,$model.port)
+        Write-UiDetail -Label 'Вывод' -Value ("{0} токенов · reasoning {1}" -f $model.outputLimit,$model.reasoning)
         Write-Host ''
         Write-UiMenuItem '1' $UiContract.actions.startModel
         Write-UiMenuItem '2' $UiContract.actions.editProfile
@@ -436,15 +444,13 @@ function Show-ModelManager {
         $models = @(Get-RegisteredModels)
         Clear-Host
         Write-UiSection $UiContract.screens.models.title
-        if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Моделей пока нет.' }
+        if ($models.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Моделей пока нет' }
         else {
             for ($i = 0; $i -lt $models.Count; $i++) {
                 $missingFiles = @($models[$i].files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
-                $state = if ($missingFiles -eq 0) { '[доступна]' } else { '[файл не найден]' }
-                Write-Host ("  [{0}] " -f ($i + 1)) -NoNewline -ForegroundColor Yellow
-                Write-Host $models[$i].displayName -NoNewline -ForegroundColor White
-                Write-Host "  $state" -ForegroundColor $(if ($missingFiles -eq 0) { 'Green' } else { 'Red' })
-                Write-Host ("      API alias: {0}  ·  порт: {1}" -f $models[$i].apiAlias,$models[$i].port) -ForegroundColor DarkGray
+                $state = if ($missingFiles -eq 0) { 'available' } else { 'missingFile' }
+                Write-UiListItem -Index ([string]($i + 1)) -Label $models[$i].displayName -State $state
+                Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $models[$i].apiAlias,$models[$i].port)
             }
         }
         Write-Host ''
@@ -473,13 +479,13 @@ function Show-IntegrationManager {
         $canRepairOpenCode = @($connectors | Where-Object { $_.Id -ceq 'opencode' -and $_.Enabled }).Count -gt 0
         Clear-Host
         Write-UiSection $UiContract.screens.integrations.title
-        if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Подключённые коннекторы не найдены.' }
+        if ($connectors.Count -eq 0) { Write-UiStatus -State 'info' -Text 'Подключённые коннекторы не найдены' }
         foreach ($connector in $connectors) {
             if (-not $connector.Enabled) { Write-UiStatus -State 'off' -Text ("{0}: выключен" -f $connector.DisplayName) }
             elseif ($connector.Status -ceq 'synced') { Write-UiStatus -State 'ok' -Text ("{0}: синхронизирован" -f $connector.DisplayName) }
             elseif ($connector.Status -ceq 'needs-sync') {
                 Write-UiStatus -State 'warn' -Text ("{0}: нужна синхронизация" -f $connector.DisplayName)
-                if ($connector.LastError) { Write-Host ("       Причина: {0}" -f $connector.LastError) -ForegroundColor DarkGray }
+                if ($connector.LastError) { Write-UiDetail -Label 'Причина' -Value $connector.LastError }
             } else { Write-UiStatus -State 'info' -Text ("{0}: ещё не синхронизирован" -f $connector.DisplayName) }
         }
         Write-Host ''
@@ -491,11 +497,11 @@ function Show-IntegrationManager {
         switch ($choice) {
             '1' { & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot }
             { $_ -eq '2' -and $canRepairOpenCode } {
-                Write-Host '  Будут восстановлены настройки интеграции OpenCode. Текущие настройки попадут в резервную копию.' -ForegroundColor Yellow
+                Write-UiText -Text 'Будут восстановлены настройки интеграции OpenCode · текущие настройки попадут в резервную копию' -Tone 'warning'
                 $confirmation = Read-UiChoice 'Введи RESET для продолжения (Enter — отмена)'
                 if ($confirmation -ceq 'RESET') {
                     & (Join-Path $PSScriptRoot 'actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot -RepairOpenCodeProvider
-                } else { Write-Host '  Восстановление отменено.' -ForegroundColor Gray }
+                } else { Write-UiStatus -State 'off' -Text 'Восстановление отменено' }
             }
             '0' { return }
             default { Write-UiStatus -State 'warn' -Text 'Выбери пункт из меню.' }
@@ -519,9 +525,9 @@ function Update-ModelProfile {
         $primaryFile = [IO.Path]::GetFileName([string]$model.primaryPath)
         $missingFiles = @($model.files | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }).Count
         $fileState = if ($missingFiles -eq 0) { 'доступен' } else { 'не найден' }
-        Write-Host ("  GGUF      : {0} [{1}]" -f $primaryFile,$fileState) -ForegroundColor Gray
-        Write-Host ("  API alias : {0}  ·  порт: {1}" -f $model.apiAlias,$model.port) -ForegroundColor Gray
-        Write-Host ("  Вывод     : {0} токенов  ·  reasoning: {1}" -f $model.outputLimit,$model.reasoning) -ForegroundColor Gray
+        Write-UiDetail -Label 'GGUF' -Value ("{0} · {1}" -f $primaryFile,$fileState)
+        Write-UiDetail -Label 'API alias' -Value ("{0} · порт {1}" -f $model.apiAlias,$model.port)
+        Write-UiDetail -Label 'Вывод' -Value ("{0} токенов · reasoning {1}" -f $model.outputLimit,$model.reasoning)
         Write-Host ''
         Write-UiMenuItem '1' $UiContract.actions.profileName $model.displayName
         Write-UiMenuItem '2' $UiContract.actions.apiAlias $model.apiAlias
@@ -578,8 +584,7 @@ function Update-ModelProfile {
             }
             catch {
                 Write-Host ''
-                Write-Host '  [error] ' -NoNewline -ForegroundColor Red
-                Write-Host $_.Exception.Message -ForegroundColor Red
+            Write-UiStatus -State 'error' -Text $_.Exception.Message
                 [void](Read-UiChoice 'Нажми Enter, чтобы продолжить редактирование')
             }
         }
@@ -595,7 +600,7 @@ function Update-ModelServerSettings {
         $options = Get-AllamaServerOptions -Model $model
         Clear-Host
         Write-UiSection ("{0}: {1}" -f $UiContract.screens.serverSettings.title,$model.displayName)
-        Write-Host '  Enter у параметра возвращает к профилю модели.' -ForegroundColor DarkGray
+        Write-UiText -Text 'Enter у параметра возвращает к профилю модели' -Tone 'separator'
         Write-UiMenuItem '1' $UiContract.actions.gpuLayers "текущее: $($options.gpuLayers); auto зависит от сборки"
         $kvState = if ($options.kvOffload) { 'включён' } else { 'выключен' }
         $fitState = if ($options.fit) { 'включён' } else { 'выключен' }
@@ -631,8 +636,8 @@ function Update-ModelServerSettings {
         }
         Write-Host ''
         if ($setting -in @('CacheTypeK','CacheTypeV')) {
-            Write-Host '  Допустимо: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1.' -ForegroundColor Gray
-            Write-Host '             iq4_nl, q5_0, q5_1.' -ForegroundColor Gray
+            Write-UiText -Text 'Допустимо: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1' -Tone 'muted'
+            Write-UiText -Text 'iq4_nl, q5_0, q5_1' -Tone 'muted'
         }
         $value = Read-UiChoice $prompt
         if (-not $value) { continue }

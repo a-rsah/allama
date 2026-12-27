@@ -1,11 +1,21 @@
 window.allamaUiContract = {
-  "version": "1.3.1",
+  "version": "1.3.2",
   "brand": "ALLAMA",
   "brandVersionSeparator": " · версия ",
   "layout": {
     "indent": 2,
+    "promptMarker": ">",
     "separatorCharacter": "-",
-    "separatorWidth": 60
+    "separatorWidth": 60,
+    "detailLabelWidth": 10
+  },
+  "progress": {
+    "filledCharacter": "#",
+    "emptyCharacter": "-",
+    "minimumBarWidth": 8,
+    "preferredBarWidth": 20,
+    "maximumBarWidth": 22,
+    "tone": "accent"
   },
   "tones": {
     "accent": { "terminal": "Cyan", "previewColor": "#5ee4e2" },
@@ -25,6 +35,13 @@ window.allamaUiContract = {
     "info": { "marker": "●", "tone": "accent" },
     "error": { "marker": "×", "tone": "error" }
   },
+  "listStates": {
+    "available": { "label": "доступна", "tone": "muted" },
+    "unavailable": { "label": "недоступна", "tone": "muted" },
+    "installed": { "label": "установлена", "tone": "muted" },
+    "selected": { "label": "выбрана", "tone": "success" },
+    "missingFile": { "label": "файл не найден", "tone": "warning" }
+  },
   "screens": {
     "home": { "navigationLabel": "Главный экран" },
     "models": { "title": "МОДЕЛИ", "navigationLabel": "Модели и профили" },
@@ -37,7 +54,8 @@ window.allamaUiContract = {
     "installed": { "title": "УСТАНОВЛЕННЫЕ СБОРКИ", "navigationLabel": "Установленные сборки" },
     "integrations": { "title": "ИНТЕГРАЦИИ", "navigationLabel": "Интеграции" },
     "updates": { "title": "ОБНОВЛЕНИЕ", "navigationLabel": "Обновление" },
-    "serverConsole": { "title": "ЗАПУСК МОДЕЛИ", "navigationLabel": "Консоль модели" }
+    "serverConsole": { "title": "ЗАПУСК МОДЕЛИ", "navigationLabel": "Консоль модели" },
+    "downloadProgress": { "title": "ЗАГРУЗКА", "navigationLabel": "Прогресс скачивания" }
   },
   "homeSections": {
     "models": "МОДЕЛИ",

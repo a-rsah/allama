@@ -1,5 +1,7 @@
 window.allamaPreviewFixtures = {
   fresh: {
+    serverWebUiState: 'unknown',
+    downloadProgress: { action: 'Загрузка', name: 'allama-1.3.2-windows-x64.zip', fraction: 0.54, detail: '44.0 MiB из 82.0 MiB' },
     updateAvailable: '1.0.2',
     updateReleaseUrl: 'https://github.com/a-rsah/allama/releases/tag/v1.0.2',
     updateCheckState: 'available',
@@ -20,6 +22,8 @@ window.allamaPreviewFixtures = {
     connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'not-synced', lastError: null }]
   },
   ready: {
+    serverWebUiState: 'available',
+    downloadProgress: { action: 'Распаковка', name: 'llama-b13368-vulkan.zip', fraction: 0.78, detail: '118.4 MiB из 151.7 MiB' },
     updateAvailable: '1.0.2',
     updateReleaseUrl: 'https://github.com/a-rsah/allama/releases/tag/v1.0.2',
     updateCheckState: 'available',
@@ -46,6 +50,8 @@ window.allamaPreviewFixtures = {
     connectors: [{ id: 'opencode', name: 'OpenCode', enabled: true, status: 'synced', lastError: null }]
   },
   issues: {
+    serverWebUiState: 'missing',
+    downloadProgress: { action: 'Загрузка', name: 'allama-1.3.2-windows-x64.zip', fraction: 0.14, detail: '11.5 MiB из 82.0 MiB' },
     updateAvailable: null,
     updateCheckState: 'error',
     updateAutoCheck: false,
@@ -77,5 +83,5 @@ window.allamaServerConsolePreview = [
   { status: 'ok', text: 'Модель готова · контекст 131072 токенов' },
   { status: 'info', text: 'Сервер работает · ожидаю запросы · 127.0.0.1:9932' },
   { status: 'ok', text: 'OpenCode: контекст 131072, вывод 8192 для nvidia-nemotron-3.5-bolt-e-4b-q4_k_xl.' },
-  { status: 'info', text: 'Запрос #42 · 128 ток. · ~16.4 ток/с' }
+  { status: 'info', text: 'Запрос #42 · 128 ток. · сред. 15.8 ток/с' }
 ];

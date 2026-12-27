@@ -52,13 +52,19 @@ try {
     Assert-True ($entries -contains 'start.cmd') 'Allama is at ZIP root'
     Assert-True ($entries -contains 'app/start-allama.ps1') 'Application entrypoint is packaged'
     Assert-True ($entries -contains 'app/lib/allama-state.psm1') 'State module is packaged'
+    Assert-True ($entries -contains 'app/lib/allama-download.psm1') 'Shared custom download progress module is packaged'
     Assert-True ($entries -contains 'app/lib/allama-ui.psm1') 'UI contract reader is packaged'
     Assert-True ($entries -contains 'app/lib/allama-process-output.psm1') 'Server output reader is packaged'
     Assert-True ($entries -contains 'app/lib/allama-server-console.psm1') 'Server log parser and console presenter are packaged'
     Assert-True ($entries -contains 'app/ui/allama-ui-contract.js') 'Shared UI contract is packaged'
     Assert-True ($entries -contains 'app/actions/models/update-model-server-settings.ps1') 'Server settings editor is packaged'
+    $startModelSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\actions\models\start-model.ps1') -Encoding UTF8 -Raw
+    Assert-True ($startModelSource.Contains('Clear-Host') -and $startModelSource.Contains('Write-AllamaUiSection -Contract $UiContract -Title $UiContract.screens.serverConsole.title') -and $startModelSource -notmatch '\+-- ЗАПУСК МОДЕЛИ') 'Model launch clears the previous screen and uses the shared section renderer without corner glyphs'
     Assert-True ($entries -contains 'app/actions/updates/check-app-updates.ps1') 'Application update checker is packaged'
     Assert-True ($entries -contains 'app/actions/updates/install-app-update.ps1') 'One-click application updater is packaged'
+    $updateSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\actions\updates\install-app-update.ps1') -Encoding UTF8 -Raw
+    Assert-True ($updateSource.Contains('Save-AllamaDownload') -and $updateSource.Contains("Write-AllamaInlineProgress -Action 'Распаковка'")) 'Updater uses custom download and extraction progress'
+    Assert-True ($updateSource -notmatch '\bInvoke-WebRequest\b|\bWrite-Progress\b') 'Updater does not invoke PowerShell default progress UI'
     Assert-True ($entries -contains 'connectors/opencode/connector.json') 'Connector manifest is packaged'
     $forbiddenEntries = @($entries | Where-Object { $_ -match '(^|/)(README\.md|docs|tests|data|\.git)(/|$)|^(engines|models)(/|$)|\.gguf($|\.)' })
     Assert-True ($forbiddenEntries.Count -eq 0) 'Checkout docs, tests, and root data, engine, and model folders are excluded'
@@ -102,8 +108,14 @@ try {
     Import-Module (Join-Path $portableRoot 'app\lib\allama-state.psm1') -Force
     Import-Module (Join-Path $portableRoot 'app\lib\allama-ui.psm1') -Force
     $uiContract = Get-AllamaUiContract -ProjectRoot $portableRoot
-    Assert-Equal $uiContract.version '1.3.1' 'Application version comes from the shared UI contract'
+    Assert-Equal $uiContract.version '1.3.2' 'Application version comes from the shared UI contract'
     Assert-Equal $uiContract.screens.models.title 'МОДЕЛИ' 'Shared UI contract defines screen headings'
+    Assert-Equal $uiContract.layout.detailLabelWidth 10 'Shared UI contract aligns detail labels'
+    Assert-Equal $uiContract.layout.promptMarker '>' 'Shared UI contract defines the prompt marker'
+    Assert-Equal $uiContract.progress.filledCharacter '#' 'Shared UI contract defines the filled progress character'
+    Assert-Equal $uiContract.progress.preferredBarWidth 20 'Shared UI contract defines the standard progress bar width'
+    Assert-Equal $uiContract.listStates.available.label 'доступна' 'Shared UI contract defines list state labels'
+    Assert-Equal (Format-AllamaUiText 'Модели пока нет.') 'Модели пока нет' 'Shared text formatter removes terminal full stops'
     Assert-Equal $uiContract.actions.addModel 'Добавить модель' 'Shared UI contract defines common screen actions'
     Assert-Equal $uiContract.actions.manageEngineBuilds 'Движок' 'Shared UI contract uses the concise engine menu label'
     Assert-Equal $uiContract.actions.manageIntegrations 'Интеграции' 'Home menu uses the label for the integrations screen'
@@ -135,6 +147,7 @@ try {
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$uiContract.screens.engineVariants.navigationLabel)) 'Preview navigation includes engine variant selection'
     Assert-Equal $uiContract.screens.models.navigationLabel $uiContract.actions.modelsAndProfiles 'Preview uses the actual models menu label'
     Assert-Equal $uiContract.screens.engine.navigationLabel $uiContract.actions.manageEngineBuilds 'Preview uses the actual engine menu label'
+    Assert-Equal $uiContract.screens.downloadProgress.navigationLabel 'Прогресс скачивания' 'Preview includes the shared download progress component'
     Assert-Equal $uiContract.notices.updateAvailable.marker $uiContract.statuses.info.marker 'Update notice uses the shared info symbol'
     Assert-Equal $uiContract.notices.updateAvailable.tone 'muted' 'Shared UI contract defines the update notice tone'
     Assert-Equal $uiContract.statuses.ok.marker '✓' 'Shared UI contract uses a checkmark for success'
@@ -144,15 +157,20 @@ try {
     Assert-Equal $uiContract.statuses.error.marker '×' 'Shared UI contract defines the error symbol'
     Assert-True ([string]$uiContract.notices.updateAvailable.template -match '\{version\}') 'Shared UI contract defines the version placeholder for update notices'
     $previewFixtures = Get-Content -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -Encoding UTF8 -Raw
-    Assert-True ($previewFixtures -match '(?s)fresh\s*:\s*\{\s*updateAvailable:\s*''\d+\.\d+\.\d+''') 'First-run preview scenario includes a sample update notice'
+    Assert-True ($previewFixtures.Contains('fresh: {') -and $previewFixtures -match "updateAvailable:\s*'\d+\.\d+\.\d+'") 'First-run preview scenario includes a sample update notice'
     Assert-True ($previewFixtures.Contains('window.allamaServerConsolePreview')) 'Model console design preview uses dedicated sample events'
+    Assert-True ($previewFixtures.Contains("serverWebUiState: 'available'") -and $previewFixtures.Contains("serverWebUiState: 'missing'") ) 'Model console preview includes available and missing web UI states'
     Assert-Equal (Get-AllamaUiSeparator -Contract $uiContract) ('  ' + ('-' * 60)) 'Shared layout tokens determine separator width and indentation'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'tests\fixtures\ui-scenarios.js') -PathType Leaf) 'Preview scenarios are kept in test fixtures'
     Assert-True (Test-Path -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -PathType Leaf) 'Preview uses its shared design-system renderer'
     $previewRendererSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\ui-renderer.js') -Encoding UTF8 -Raw
-    Assert-True ($previewRendererSource.Contains('menuItem(contract, key, label')) 'Preview menu items support separate muted hints like the terminal UI'
+    Assert-True ($previewRendererSource.Contains('menuItem(contract, key, label') -and $previewRendererSource.Contains('contract.layout.promptMarker') -and $previewRendererSource.Contains('listItem(contract, index, label, stateName)') -and $previewRendererSource.Contains('detail(contract, label, value)') -and $previewRendererSource.Contains('progressBar(contract, action, name, fraction, detail)')) 'Preview implements the shared menu, list, detail, and progress components'
     $previewSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'docs\ui-preview\preview.js') -Encoding UTF8 -Raw
     Assert-True ($previewSource.Contains('contract.actions.installAppUpdate')) 'Update preview exposes the in-app installation action'
+    Assert-True ($previewSource.Contains('contract.screens.serverConsole.title') -and $previewSource.Contains("uiRenderer.detail(contract, 'Веб-чат', webUiLine)") -and $previewSource.Contains('uiRenderer.progressBar(')) 'Preview uses the shared launch title, web UI detail, and progress renderer'
+    Assert-True ($previewSource -notmatch 'fixture\.catalog\}\s*·\s*build\s*\$\{fixture\.buildTag\}') 'Engine variant preview does not repeat the binary build tag'
+    $downloadSource = Get-Content -LiteralPath (Join-Path $sourceRoot 'app\lib\allama-download.psm1') -Encoding UTF8 -Raw
+    Assert-True ($downloadSource.Contains('$script:AllamaUiContract.progress') -and -not $downloadSource.Contains('[ConsoleColor]::Cyan') -and -not $downloadSource.Contains("'#' *")) 'Terminal progress reads bar characters and tone from the shared UI contract'
     $paths = Initialize-AllamaState -ProjectRoot $portableRoot
     $portablePrefix = [IO.Path]::GetFullPath($portableRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     Assert-True ([IO.Path]::GetFullPath($paths.Registry).StartsWith($portablePrefix,[StringComparison]::OrdinalIgnoreCase)) 'Registry is beside the extracted application'
@@ -287,17 +305,31 @@ try {
     Assert-Equal $tokenizerEvents.Count 2 'Tokenizer warnings collapse into a summary and one detail line'
     Assert-True ($tokenizerEvents[0].Text.Contains('3 замечаний')) 'Tokenizer warning summary reports the grouped count'
     Assert-True ($tokenizerEvents[1].Text.Contains('50') -and $tokenizerEvents[1].Text.Contains('212') -and $tokenizerEvents[1].Text.Contains('EOG')) 'Tokenizer warning details preserve token IDs and EOG information'
+    $slotBaseTime = [DateTime]::UtcNow
     $slotStart = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":0}]}]'
     $slotProgress = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":10}]}]'
-    $slotFinished = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":false,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":11}]}]'
-    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotStart -Now ([DateTime]::UtcNow))
+    $slotProgressLater = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":30}]}]'
+    $slotProgressSmoothed = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":true,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":40}]}]'
+    $slotFinished = ConvertFrom-Json '[{"id":0,"id_task":11,"is_processing":false,"n_prompt_tokens":100,"n_prompt_tokens_processed":100,"n_prompt_tokens_cache":0,"next_token":[{"n_decoded":41}]}]'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotStart -Now $slotBaseTime)
     Assert-Equal $slotEvents[0].Kind 'progress' 'Slot snapshot renders one progress event'
     Assert-True ($slotEvents[0].Text.Contains('обработка входа')) 'Slot snapshot identifies prompt processing'
-    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgress -Now ([DateTime]::UtcNow.AddSeconds(1)))
-    Assert-True ($slotEvents[0].Text.Contains('10 ток.') -and $slotEvents[0].Text.Contains('ток/с')) 'Slot progress reports generated tokens and sampled throughput'
-    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotFinished -Now ([DateTime]::UtcNow.AddSeconds(2)))
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgress -Now $slotBaseTime.AddSeconds(1))
+    Assert-True ($slotEvents[0].Text.Contains('10 ток.') -and -not $slotEvents[0].Text.Contains('ток/с')) 'Slot progress avoids presenting a short initial sample as a stable speed'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgressLater -Now $slotBaseTime.AddSeconds(2))
+    Assert-True ($slotEvents[0].Text.Contains('30 ток.') -and $slotEvents[0].Text.Contains('сред. 20 ток/с')) 'Slot progress calculates average throughput over the whole generation interval'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotProgressSmoothed -Now $slotBaseTime.AddSeconds(3))
+    Assert-True $slotEvents[0].Text.Contains('сред. 15 ток/с') 'Slot throughput remains cumulative instead of jumping to the last polling interval'
+    $slotEvents = @(Update-AllamaServerConsoleSlots -State $consoleState -Slots $slotFinished -Now $slotBaseTime.AddSeconds(4))
     Assert-Equal $slotEvents[0].Status 'ok' 'Completed slot renders a completion summary through shared status tokens'
-    Assert-True ($slotEvents[0].Text.Contains('ответ 11 ток.')) 'Completion summary uses the final decoded-token count'
+    Assert-True ($slotEvents[0].Text.Contains('ответ 41 ток.') -and $slotEvents[0].Text.Contains('сред. 15 ток/с')) 'Completion summary uses the final decoded-token count and average rate'
+    $modernSlot = ConvertFrom-Json '[{"id":1,"id_task":12,"is_processing":true,"n_decoded":23}]'
+    $modernSnapshot = @(ConvertFrom-AllamaServerSlots -Slots $modernSlot)
+    Assert-Equal $modernSnapshot[0].GeneratedTokens 23 'Slot parser accepts the documented top-level n_decoded field'
+    Assert-True (Test-AllamaServerWebUiResponse -StatusCode 200 -ContentType 'text/html; charset=utf-8') 'Web UI detection recognizes an HTML root page'
+    Assert-True (-not (Test-AllamaServerWebUiResponse -StatusCode 404 -ContentType 'application/json')) 'Web UI detection does not treat the API root 404 as a browser page'
+    $unreachableWebUi = Get-AllamaServerWebUiStatus -Uri ([uri]'http://127.0.0.1:1/') -TimeoutMilliseconds 500
+    Assert-Equal $unreachableWebUi.State 'unknown' 'Web UI probe failure is distinct from a missing web UI'
 
     Assert-Throws { Assert-AllamaRegistry -Registry ([pscustomobject]@{ schemaVersion = 0 }) } 'Unsupported registry schema is rejected without migration'
     $previousSchema = ConvertFrom-Json (ConvertTo-AllamaJson -Value $registry)

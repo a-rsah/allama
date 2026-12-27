@@ -44,4 +44,4 @@ switch ($Setting) {
 $Model.serverOptions = $Options
 Write-AllamaRegistry -Paths $Paths -Registry $Registry
 Write-Host ''
-Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Параметр сервера обновлён: $Setting = $Value."
+Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Параметр сервера обновлён: $Setting = $Value"

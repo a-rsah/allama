@@ -21,7 +21,7 @@ if (-not $SourcePath) {
         if ($picker.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $SourcePath = $picker.FileName }
     } catch {
         Write-Host ''
-        Write-Host '  > Полный путь к GGUF-файлу: ' -NoNewline -ForegroundColor Cyan
+        Write-AllamaUiPrompt -Contract $UiContract -Text 'Полный путь к GGUF-файлу'
         $SourcePath = Read-Host
     }
 }
@@ -40,14 +40,14 @@ $parameterDefault = if ($parameterMatch.Success) { $parameterMatch.Value.ToUpper
 $familyDefault = if ($parameterMatch.Success) { $withoutQuant.Substring(0,$parameterMatch.Index).TrimEnd('-','_',' ') } else { $withoutQuant }
 function Read-ModelField {
     param([Parameter(Mandatory = $true)][string]$Label,[string]$DefaultValue)
-    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
-    if ($DefaultValue) { return Read-Host "$Label (Enter = $DefaultValue)" }
-    return Read-Host "$Label (значение не распознано, введи вручную)"
+    $prompt = if ($DefaultValue) { "$Label (Enter = $DefaultValue)" } else { "$Label (значение не распознано, введи вручную)" }
+    Write-AllamaUiPrompt -Contract $UiContract -Text $prompt
+    return Read-Host
 }
 if (-not $Family) {
     Write-Host ''
-    Write-Host '  Параметры ниже распознаны по имени файла.' -ForegroundColor Gray
-    Write-Host '  Нажми Enter, чтобы принять значение, или введи своё.' -ForegroundColor DarkGray
+    Write-AllamaUiText -Contract $UiContract -Text 'Параметры ниже распознаны по имени файла' -Tone 'muted'
+    Write-AllamaUiText -Contract $UiContract -Text 'Нажми Enter, чтобы принять значение, или введи своё' -Tone 'separator'
     $Family = Read-ModelField -Label 'Семейство' -DefaultValue $familyDefault
 }
 if (-not $Family) { $Family = $familyDefault }
@@ -85,10 +85,10 @@ while (@($Registry.models | Where-Object { $_.id -ceq $modelId -and [string]$_.p
 if ($existing -and -not $ReplaceExisting) {
     Write-Host ''
     Write-AllamaUiStatus -Contract $UiContract -State 'warn' -Text "Модель '$($existing.displayName)' уже зарегистрирована."
-    Write-Host '      Повторная регистрация обновит её профиль.' -ForegroundColor Gray
-    Write-Host '  > ' -NoNewline -ForegroundColor Cyan
-    $answer = Read-Host 'Обновить профиль? Y (Enter — отмена)'
-    if ($answer -notmatch '^(?i)y$') { Write-Host '  [..] Регистрация отменена.' -ForegroundColor DarkGray; return }
+    Write-AllamaUiText -Contract $UiContract -Text 'Повторная регистрация обновит её профиль' -Tone 'muted'
+    Write-AllamaUiPrompt -Contract $UiContract -Text 'Обновить профиль? Y (Enter — отмена)'
+    $answer = Read-Host
+    if ($answer -notmatch '^(?i)y$') { Write-AllamaUiStatus -Contract $UiContract -State 'off' -Text 'Регистрация отменена'; return }
 }
 $usedPorts = @($Registry.models | Where-Object { $_.id -cne $modelId } | ForEach-Object { [int]$_.port })
 $port = if ($existing) { [int]$existing.port } else { $candidate = 9932; while ($candidate -in $usedPorts) { $candidate++ }; $candidate }
@@ -114,4 +114,4 @@ Write-AllamaRegistry -Paths $Paths -Registry $Registry
 & (Join-Path $ProjectRoot 'app\actions\connectors\sync-connectors.ps1') -ProjectRoot $ProjectRoot
 Write-Host ''
 Write-AllamaUiStatus -Contract $UiContract -State 'ok' -Text "Модель зарегистрирована: $($entry.displayName)"
-Write-Host "  GGUF оставлен по исходному пути: $($entry.primaryPath)" -ForegroundColor Gray
+Write-AllamaUiDetail -Contract $UiContract -Label 'GGUF' -Value ("Оставлен по исходному пути: {0}" -f $entry.primaryPath)
